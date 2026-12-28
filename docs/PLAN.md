@@ -26,10 +26,10 @@ Target: M1–M8 by mid-January 2027.
 - Done when: `terraform plan` shows no changes after `apply`, and row counts match in DuckDB and BigQuery.
 
 ## M4 — dbt models
-- [ ] Staging, intermediate and marts; a star schema: `fact_orders`, `fact_order_items`, `dim_customer`,
+- [x] Staging, intermediate and marts; a star schema: `fact_orders`, `fact_order_items`, `dim_customer`,
   `dim_seller`, `dim_product`, `dim_date`
-- [ ] A snapshot of seller data on the DuckDB target (the sandbox has no DML)
-- [ ] Views for staging and intermediate on BigQuery, tables for marts
+- [x] A snapshot of seller data on the DuckDB target (the sandbox has no DML)
+- [x] Views for staging and intermediate on BigQuery, tables for marts
 - Done when: `dbt build` passes on DuckDB and on BigQuery.
 
 ## M5 — Data quality
