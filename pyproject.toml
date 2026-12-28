@@ -1,0 +1,42 @@
+[project]
+name = "olist-dw"
+version = "0.1.0"
+description = "An ELT pipeline that turns the Olist e-commerce dataset into a tested star schema"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "google-api-core>=2.46.2",
+    "google-auth>=2.63.7",
+    "google-cloud-bigquery>=3.47.2",
+    "kagglehub>=1.0.4",
+    "python-dotenv>=1.2.5",
+    "requests>=2.34.2",
+]
+
+[project.scripts]
+olist-dw = "olist_dw.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "olist_dw"
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "PTH", "ANN"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--cov=olist_dw --cov-report=term-missing"
+
+[dependency-groups]
+dev = [
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.8",
+]
