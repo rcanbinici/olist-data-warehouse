@@ -3,10 +3,11 @@
 An ELT pipeline that turns the raw Olist Brazilian e-commerce files (about 100,000 real orders) into a tested star
 schema and a public dashboard. It is designed to run locally on DuckDB and in the cloud on the free BigQuery sandbox.
 
-**Status:** in progress. The verified download, the bronze layer and the raw tables in DuckDB and BigQuery work. The
-dbt models, orchestration and the dashboard are planned: see the [plan](docs/PLAN.md), the
+**Status:** in progress. The verified download, the bronze layer, the raw tables and the dbt models work in DuckDB and
+BigQuery. Orchestration and the dashboard are planned: see the [plan](docs/PLAN.md), the
 [architecture](docs/architecture.md) and the decisions on [technology](docs/adr/0001-tech-stack.md), the
-[bronze layer](docs/adr/0002-bronze-layer.md) and the [raw tables](docs/adr/0003-raw-tables.md).
+[bronze layer](docs/adr/0002-bronze-layer.md), the [raw tables](docs/adr/0003-raw-tables.md) and the
+[dbt models](docs/adr/0004-dbt-models.md).
 
 ## Quickstart
 
@@ -24,7 +25,7 @@ uv run olist-dw check-raw --skip-bigquery
 
 `download` puts the 9 CSV files into `data/raw/olist/` and checks each one by size and SHA-256. The next three commands
 build the [bronze layer](#bronze-layer), and the last two load it into DuckDB and compare the row counts. Running any
-of them again gives the same result.
+of them again gives the same result. The next step is to build the [dbt models](#dbt-models).
 
 ### Kaggle access
 
@@ -115,6 +116,66 @@ uv run olist-dw check-raw        # compare the row counts of bronze, DuckDB and 
 - **Storage is limited for good.** The sandbox allows 10 GiB over its lifetime, and deleted or replaced data still
   counts. All raw tables together take about 84 MiB, for the first load, for every reload and for every `--rebuild`.
 - Close other programs that have `data/warehouse.duckdb` open before a load. They need DuckDB 2.0 or later to read it.
+
+## dbt models
+
+`uv sync` also installs dbt with its adapters for DuckDB and BigQuery. dbt runs from the root of the repository, because
+the path of the DuckDB file is relative to it. Tell dbt where its project and its profile are, once per terminal, and
+install the packages:
+
+```bash
+export DBT_PROJECT_DIR=dbt DBT_PROFILES_DIR=dbt
+uv run dbt deps
+```
+
+### Build on DuckDB
+
+```bash
+uv run dbt run --select stg_sellers
+uv run dbt snapshot --vars 'as_of: 2018-10-18'
+uv run dbt snapshot --vars 'as_of: 2018-10-25'
+uv run dbt build
+```
+
+- The snapshot records the sellers of one load date per run, so on a fresh database it needs one run per load date, in
+  this order, before the build. Without these runs, the test that compares the snapshot with `dim_seller` fails.
+- If you ran only `uv run dbt build`, the snapshot has the first load date and the test fails. Run the snapshot for
+  2018-10-25 and then `uv run dbt build` again.
+- Running the sequence again adds no rows to the snapshot. Later, `uv run dbt build` alone is enough.
+- To work on a copy of the database, set `OLIST_DUCKDB_PATH` to its path.
+
+### Build on BigQuery (optional)
+
+The [raw tables](#raw-tables) and the [datasets](#bigquery-datasets-optional) have to exist. `BQ_PROJECT` must be
+exported for `dbt --target bigquery`. In Git Bash, load `.env` before dbt:
+
+```bash
+set -a; source .env; set +a
+uv run dbt debug --target bigquery
+uv run dbt build --target bigquery
+```
+
+- There is no snapshot on BigQuery, because the sandbox does not allow `MERGE`. `dim_seller` has the same seller history
+  in both databases.
+- dbt never creates a dataset: if one is missing, the build fails.
+- A query that would read more than 1 GiB fails, to protect the monthly query quota of the sandbox.
+- Staging and intermediate models are views and take no storage. Every build writes the marts again, about 47 MiB, and
+  that counts against the 10 GiB of lifetime storage.
+- One build with its tests processes about 272 MiB. BigQuery counts it as 861 MiB, because every query has a minimum;
+  the sandbox includes 1 TiB per month.
+
+### Models
+
+| Layer | Models |
+|---|---|
+| Staging | `stg_*`, one view per raw table: typed, renamed, latest load date only (all load dates for the sellers) |
+| Intermediate | `int_order_item_totals`, `int_order_payment_totals`, `int_order_latest_reviews` |
+| Dimensions | `dim_customer`, `dim_product`, `dim_seller` (type 2: one row per seller version), `dim_date` |
+| Facts | `fact_orders` (one row per order), `fact_order_items` (one row per item) |
+| Snapshot | `snap_sellers`, on DuckDB only |
+
+Every model has a description in the YAML file of its folder. The [architecture](docs/architecture.md) shows how the
+tables relate.
 
 ## Development
 

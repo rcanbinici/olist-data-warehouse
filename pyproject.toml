@@ -22,6 +22,9 @@ olist-dw = "olist_dw.cli:main"
 requires = ["uv_build>=0.14.0,<0.15"]
 build-backend = "uv_build"
 
+[tool.uv]
+default-groups = ["dev", "dbt"]
+
 [tool.uv.build-backend]
 module-name = "olist_dw"
 
@@ -36,6 +39,11 @@ testpaths = ["tests"]
 addopts = "--cov=olist_dw --cov-report=term-missing"
 
 [dependency-groups]
+dbt = [
+    "dbt-bigquery>=1.12.5",
+    "dbt-core>=1.12.8,<2",
+    "dbt-duckdb>=1.12.0",
+]
 dev = [
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",

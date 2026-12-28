@@ -1,0 +1,123 @@
+models:
+  - name: dim_customer
+    description: >-
+      One row per person (customer_unique_id) with the latest known location. That is the location of the order with the
+      latest purchase time; if two orders have the same purchase time, of the one with the higher order_id.
+    columns:
+      - name: customer_unique_id
+        data_tests: [unique, not_null]
+
+  - name: dim_product
+    description: One row per product.
+    columns:
+      - name: product_id
+        data_tests: [unique, not_null]
+      - name: product_category_name
+        description: The Portuguese name from the source, null if the product has no category.
+      - name: product_category_name_english
+        description: >-
+          The English name. A category without a translation keeps its Portuguese name; a product without a category
+          gets "unknown".
+        data_tests: [not_null]
+
+  - name: dim_seller
+    description: >-
+      One row per seller version (type-2 dimension). A new version starts when the zip prefix, the city or the state
+      changes between two load dates. A version is valid from valid_from up to, but not including, valid_to.
+    columns:
+      - name: seller_key
+        description: Hash of seller_id and first_loaded_on.
+        data_tests: [unique, not_null]
+      - name: valid_from
+        description: >-
+          1900-01-01 for the first version of a seller, which stands for the beginning of time, because all orders are
+          older than the first load. For a later version, the load date in which it first appeared.
+        data_tests: [not_null]
+      - name: valid_to
+        description: The valid_from of the next version, null for the current one.
+      - name: first_loaded_on
+        description: The load date in which this version first appeared.
+        data_tests: [not_null]
+      - name: is_synthetic
+        description: True if the version comes from the synthetic day-2 file and not from Olist.
+
+  - name: dim_date
+    description: >-
+      One row per day from 2016-01-01 to 2020-12-31. The orders end in 2018, but the shipping limits reach into 2020.
+    columns:
+      - name: date_key
+        data_tests: [unique, not_null]
+      - name: day_of_week
+        description: 1 is Monday and 7 is Sunday.
+
+  - name: fact_orders
+    description: One row per order, including the orders without items.
+    columns:
+      - name: order_id
+        data_tests: [unique, not_null]
+      - name: customer_unique_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_customer'), field: customer_unique_id}
+      - name: purchase_date_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_date'), field: date_key}
+      - name: delivered_date_key
+        description: The day of delivery to the customer, null without a delivery date.
+        data_tests:
+          - relationships:
+              arguments: {to: ref('dim_date'), field: date_key}
+      - name: estimated_delivery_date_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_date'), field: date_key}
+      - name: delivery_days
+        description: Calendar days from the purchase to the delivery to the customer, null without a delivery date.
+      - name: item_count
+        description: 0 for an order without items, like items_total and freight_total.
+      - name: payment_total
+        description: The sum of all payments, null if the source has no payment for the order.
+      - name: latest_review_score
+        description: >-
+          The score of the review with the latest answer time, then the higher review_id. Null for an order without a
+          review.
+
+  - name: fact_order_items
+    description: One row per item of an order.
+    columns:
+      - name: order_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('fact_orders'), field: order_id}
+      - name: order_item_id
+        data_tests: [not_null]
+      - name: product_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_product'), field: product_id}
+      - name: seller_key
+        description: The version of the seller that was valid at the purchase time.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_seller'), field: seller_key}
+      - name: purchase_date_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_date'), field: date_key}
+      - name: shipping_limit_date_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_date'), field: date_key}
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [order_id, order_item_id]

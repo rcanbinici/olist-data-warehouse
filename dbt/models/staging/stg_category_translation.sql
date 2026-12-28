@@ -1,0 +1,5 @@
+select
+    product_category_name,
+    product_category_name_english
+from {{ source('raw', 'category_translation') }}
+where {{ latest_load(source('raw', 'category_translation')) }}

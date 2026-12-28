@@ -15,6 +15,11 @@
 !*.tfvars.example
 crash.log
 
+# dbt: compiled SQL, installed packages and logs. package-lock.yml is committed.
+/dbt/target/
+/dbt/dbt_packages/
+/dbt/logs/
+
 # Python
 .venv/
 __pycache__/

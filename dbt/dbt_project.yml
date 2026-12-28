@@ -1,0 +1,26 @@
+name: olist_dw
+version: 1.0.0
+profile: olist_dw
+require-dbt-version: ['>=1.12.0', '<2.0.0']
+
+flags:
+  send_anonymous_usage_stats: false
+
+# macros/generate_schema_name.sql turns these schemas into the names that each database uses.
+models:
+  olist_dw:
+    staging:
+      +schema: staging
+      +materialized: view
+    intermediate:
+      +schema: intermediate
+      +materialized: view
+    marts:
+      +schema: marts
+      +materialized: table
+
+# Snapshots need MERGE, which the BigQuery sandbox does not allow.
+snapshots:
+  olist_dw:
+    +schema: snapshots
+    +enabled: "{{ target.type == 'duckdb' }}"
