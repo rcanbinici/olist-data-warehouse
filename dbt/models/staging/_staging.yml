@@ -1,0 +1,109 @@
+models:
+  - name: stg_customers
+    description: >-
+      One row per customer_id. Olist creates a new customer_id for every order; customer_unique_id is the person.
+    columns:
+      - name: customer_id
+        data_tests: [unique, not_null]
+      - name: customer_unique_id
+        data_tests: [not_null]
+
+  - name: stg_orders
+    description: One row per order. The timestamps are local Brazilian time without a time zone.
+    columns:
+      - name: order_id
+        data_tests: [unique, not_null]
+    data_tests:
+      - casts_every_row:
+          arguments:
+            columns:
+              - order_purchase_timestamp
+              - order_approved_at
+              - order_delivered_carrier_date
+              - order_delivered_customer_date
+              - order_estimated_delivery_date
+
+  - name: stg_order_items
+    description: One row per item of an order.
+    columns:
+      - name: order_id
+        data_tests: [not_null]
+      - name: order_item_id
+        description: The position of the item in its order, starting at 1.
+        data_tests: [not_null]
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [order_id, order_item_id]
+      - casts_every_row:
+          arguments:
+            columns: [order_item_id, shipping_limit_date, price, freight_value]
+
+  - name: stg_order_payments
+    description: One row per payment. An order can have several.
+    columns:
+      - name: order_id
+        data_tests: [not_null]
+      - name: payment_sequential
+        data_tests: [not_null]
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [order_id, payment_sequential]
+      - casts_every_row:
+          arguments:
+            columns: [payment_sequential, payment_installments, payment_value]
+
+  - name: stg_order_reviews
+    description: >-
+      One row per review and order. review_id is not unique on its own, and an order can have several reviews. The texts
+      have LF line breaks and no surrounding whitespace; a text without content is null.
+    columns:
+      - name: review_id
+        data_tests: [not_null]
+      - name: order_id
+        data_tests: [not_null]
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [review_id, order_id]
+      - casts_every_row:
+          arguments:
+            columns: [review_score, review_creation_date, review_answer_timestamp]
+
+  - name: stg_products
+    description: One row per product. The source spells two column names "lenght"; they are corrected here.
+    columns:
+      - name: product_id
+        data_tests: [unique, not_null]
+    data_tests:
+      - casts_every_row:
+          arguments:
+            columns:
+              - product_name_length
+              - product_description_length
+              - product_photos_qty
+              - product_weight_g
+              - product_length_cm
+              - product_height_cm
+              - product_width_cm
+
+  - name: stg_sellers
+    description: >-
+      One row per seller and load date. All load dates are kept, because the seller history is computed from them. The
+      load of 2018-10-25 is synthetic, as _source_file says.
+    columns:
+      - name: seller_id
+        data_tests: [not_null]
+      - name: _load_date
+        data_tests: [not_null]
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [seller_id, _load_date]
+
+  - name: stg_category_translation
+    description: One row per product category, with its English name.
+    columns:
+      - name: product_category_name
+        data_tests: [unique, not_null]

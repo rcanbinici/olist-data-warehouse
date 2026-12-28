@@ -1,0 +1,13 @@
+snapshots:
+  - name: snap_sellers
+    description: >-
+      The seller history as dbt records it, one load date per run (variable as_of), on DuckDB only. dim_seller computes
+      the same versions in SQL, and a test compares the two.
+    relation: ref('int_sellers_as_of')
+    config:
+      unique_key: seller_id
+      # The timestamp strategy would see a change in every load, because _load_date always moves. The check strategy
+      # compares the location instead, and updated_at replaces the run time it would otherwise put in dbt_valid_from.
+      strategy: check
+      check_cols: [seller_zip_code_prefix, seller_city, seller_state]
+      updated_at: _load_date

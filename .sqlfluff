@@ -2,3 +2,10 @@
 dialect = duckdb
 templater = jinja
 max_line_length = 120
+
+# The hook runs without dbt and without dbt_packages. sqlfluff brings stand-ins for ref, source, config and var, our own
+# macros are read from their folder, and sqlfluff_libs holds small stand-ins for target, dbt and dbt_utils.
+[sqlfluff:templater:jinja]
+apply_dbt_builtins = True
+load_macros_from_path = dbt/macros
+library_path = dbt/sqlfluff_libs

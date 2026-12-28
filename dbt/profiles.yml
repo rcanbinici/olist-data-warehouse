@@ -1,0 +1,20 @@
+# Run dbt from the root of the repository: the DuckDB path is relative to it.
+olist_dw:
+  target: duckdb
+  outputs:
+    duckdb:
+      type: duckdb
+      path: "{{ env_var('OLIST_DUCKDB_PATH', 'data/warehouse.duckdb') }}"
+      threads: 4
+
+    bigquery:
+      type: bigquery
+      # Application Default Credentials: gcloud auth application-default login
+      method: oauth
+      project: "{{ env_var('BQ_PROJECT') }}"
+      location: "{{ env_var('BQ_LOCATION', 'EU') }}"
+      # Required by the adapter. Every model names its own dataset.
+      dataset: olist_staging
+      threads: 4
+      # 1 GiB per query. It guards the monthly query quota of the sandbox: a query that would read more fails.
+      maximum_bytes_billed: 1073741824
