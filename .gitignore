@@ -1,0 +1,17 @@
+# Data is never committed. The leading slash matters: only the top-level folder is data.
+/data/
+*.duckdb
+*.duckdb.wal
+
+# Secrets and local settings
+.env
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
