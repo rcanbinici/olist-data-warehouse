@@ -3,10 +3,10 @@
 An ELT pipeline that turns the raw Olist Brazilian e-commerce files (about 100,000 real orders) into a tested star
 schema and a public dashboard. It is designed to run locally on DuckDB and in the cloud on the free BigQuery sandbox.
 
-**Status:** in progress. The verified download, the bronze layer and the BigQuery access check work. The warehouse
-loads, the dbt models, orchestration and the dashboard are planned: see the [plan](docs/PLAN.md), the
-[architecture](docs/architecture.md) and the decisions on [technology](docs/adr/0001-tech-stack.md) and the
-[bronze layer](docs/adr/0002-bronze-layer.md).
+**Status:** in progress. The verified download, the bronze layer and the raw tables in DuckDB and BigQuery work. The
+dbt models, orchestration and the dashboard are planned: see the [plan](docs/PLAN.md), the
+[architecture](docs/architecture.md) and the decisions on [technology](docs/adr/0001-tech-stack.md), the
+[bronze layer](docs/adr/0002-bronze-layer.md) and the [raw tables](docs/adr/0003-raw-tables.md).
 
 ## Quickstart
 
@@ -18,10 +18,13 @@ uv run olist-dw download
 uv run olist-dw ingest --load-date 2018-10-18
 uv run olist-dw make-day2 --seed 42
 uv run olist-dw ingest --load-date 2018-10-25 --sellers-day2
+uv run olist-dw load-duckdb
+uv run olist-dw check-raw --skip-bigquery
 ```
 
-`download` puts the 9 CSV files into `data/raw/olist/` and checks each one by size and SHA-256. The other commands build
-the [bronze layer](#bronze-layer). Running any of them again changes nothing.
+`download` puts the 9 CSV files into `data/raw/olist/` and checks each one by size and SHA-256. The next three commands
+build the [bronze layer](#bronze-layer), and the last two load it into DuckDB and compare the row counts. Running any
+of them again gives the same result.
 
 ### Kaggle access
 
@@ -44,6 +47,24 @@ uv run olist-dw check-bigquery
 ```
 
 The check runs `SELECT 1` and counts the datasets. It creates nothing.
+
+### BigQuery datasets (optional)
+
+[Terraform](https://developer.hashicorp.com/terraform/install) 1.17 creates the four datasets `olist_raw`,
+`olist_staging`, `olist_intermediate` and `olist_marts`. It uses the same credentials as the access check.
+
+```bash
+cp infra/terraform.tfvars.example infra/terraform.tfvars    # then set project
+terraform -chdir=infra init
+terraform -chdir=infra plan
+terraform -chdir=infra apply
+```
+
+- A second `plan` says "No changes".
+- The Terraform state is a local file, `infra/terraform.tfstate`, because the sandbox has no Cloud Storage for a remote
+  one. Git ignores it; keep it, or Terraform no longer knows its datasets.
+- After a change of the provider version, update the checksums for both platforms:
+  `terraform -chdir=infra providers lock -platform=windows_amd64 -platform=linux_amd64`
 
 ## Bronze layer
 
@@ -71,6 +92,29 @@ data/bronze/<table>/load_date=YYYY-MM-DD/
 real sellers and a seed; it is not real Olist data. 5% of the sellers (155) move to another city and 30 invented sellers
 are added, so that the warehouse has changes over time to track. All locations are taken from real sellers. In bronze,
 `_source_file` marks every one of these rows as synthetic.
+
+## Raw tables
+
+Both databases hold the same 8 raw tables, each with all its load dates: DuckDB in the schema `raw` of
+`data/warehouse.duckdb`, BigQuery in the dataset `olist_raw`.
+
+```bash
+uv run olist-dw load-duckdb      # rebuild all tables from bronze, in one transaction
+uv run olist-dw load-bigquery    # load the partitions that are missing, one load job each
+uv run olist-dw check-raw        # compare the row counts of bronze, DuckDB and BigQuery
+```
+
+- `check-raw` exits with 1 if anything differs. `--skip-bigquery` compares only bronze and DuckDB.
+- `load-bigquery` records the SHA-256 of every loaded source file in the description of its table. If the row counts or
+  the checksums do not match bronze, it loads nothing and says why. `--rebuild` then replaces all 8 tables.
+- An interrupted `load-bigquery` continues with the missing partitions on the next run. There is one exception: after
+  an interruption between a load job and the update of its checksum, the next run refuses that table and loads nothing
+  until you use `--rebuild`.
+- **BigQuery tables expire.** The sandbox deletes every table 60 days after it was created. `load-bigquery` then loads
+  it again.
+- **Storage is limited for good.** The sandbox allows 10 GiB over its lifetime, and deleted or replaced data still
+  counts. All raw tables together take about 84 MiB, for the first load, for every reload and for every `--rebuild`.
+- Close other programs that have `data/warehouse.duckdb` open before a load. They need DuckDB 2.0 or later to read it.
 
 ## Development
 

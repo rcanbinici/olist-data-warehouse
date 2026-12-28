@@ -10,15 +10,28 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from olist_dw.bigquery_check import BigQueryCheckError, check_bigquery
+from olist_dw.bigquery_check import BigQueryCheckError, bigquery_client, check_bigquery
+from olist_dw.bigquery_raw import (
+    DATASET,
+    BigQueryRawError,
+    dataset_bytes,
+    list_table_names,
+    load_bigquery,
+    read_remote_tables,
+)
+from olist_dw.bronze import BronzeError, describe, read_partitions
 from olist_dw.day2 import DAY2_FILE_NAME, Day2Error, write_day2
 from olist_dw.download import DownloadError, copy_from_folder, download, fetch_from_kaggle, load_manifest
+from olist_dw.duckdb_raw import DuckDBRawError, load_duckdb, read_counts
 from olist_dw.ingest import IngestError, ingest_raw, ingest_sellers_day2
+from olist_dw.raw_check import compare, format_table
 
 # Relative to the working directory: the commands are run from the root of the repository.
 RAW_FOLDER = Path("data/raw/olist")
 DAY2_FILE = Path("data/raw/synthetic") / DAY2_FILE_NAME
-BRONZE_FOLDER = Path("data/bronze")
+DATA_FOLDER = Path("data")
+BRONZE_FOLDER = DATA_FOLDER / "bronze"
+DATABASE_FILE = DATA_FOLDER / "warehouse.duckdb"
 ENV_FILE = Path(".env")
 
 
@@ -45,6 +58,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     commands.add_parser("check-bigquery", help="check the access to the BigQuery project; creates nothing")
+    commands.add_parser("load-duckdb", help=f"rebuild the raw tables in {DATABASE_FILE} from the bronze layer")
+
+    bigquery_parser = commands.add_parser(
+        "load-bigquery", help=f"load the bronze partitions that are missing in the BigQuery dataset {DATASET}"
+    )
+    bigquery_parser.add_argument(
+        "--rebuild", action="store_true", help="replace all raw tables; this uses up more of the lifetime storage quota"
+    )
+
+    check_parser = commands.add_parser("check-raw", help="compare the row counts of bronze, DuckDB and BigQuery")
+    check_parser.add_argument("--skip-bigquery", action="store_true", help="compare only bronze and DuckDB")
     return parser
 
 
@@ -71,10 +95,49 @@ def run_ingest(load_date: date, *, sellers_day2: bool, replace: bool) -> None:
         print(f"{result.table}: {result.rows} rows, {'written' if result.written else 'up to date'}")
 
 
+def bigquery_settings() -> tuple[str | None, str]:
+    return os.environ.get("BQ_PROJECT"), os.environ.get("BQ_LOCATION") or "EU"
+
+
 def run_check_bigquery() -> None:
-    access = check_bigquery(os.environ.get("BQ_PROJECT"), os.environ.get("BQ_LOCATION") or "EU")
+    access = check_bigquery(*bigquery_settings())
     print(f"BigQuery access works: project {access.project}, location {access.location}")
     print(f"Datasets in the project: {access.dataset_count}")
+
+
+def run_load_duckdb() -> None:
+    partitions = read_partitions(BRONZE_FOLDER)
+    load_duckdb(partitions, DATABASE_FILE)
+    for table, loaded in partitions.items():
+        print(f"{table}: {describe(loaded)}")
+
+
+def run_load_bigquery(*, rebuild: bool) -> None:
+    partitions = read_partitions(BRONZE_FOLDER)
+    with bigquery_client(*bigquery_settings()) as client:
+        # Printed one by one: if a later job fails, the output shows what is already loaded.
+        for load in load_bigquery(client, partitions, DATA_FOLDER, rebuild=rebuild):
+            status = f"loaded, job {load.job_id}" if load.job_id else "up to date"
+            print(f"{load.table}: {describe(load.partitions)}, {status}")
+        size = dataset_bytes(client) / 1024**2
+    print(
+        f"{DATASET}: {size:.1f} MiB of logical data now. The sandbox quota is 10 GiB over its lifetime and also counts "
+        "deleted and replaced data."
+    )
+
+
+def run_check_raw(*, skip_bigquery: bool) -> bool:
+    """Print the comparison and return whether everything matches."""
+    partitions = read_partitions(BRONZE_FOLDER)
+    duckdb_counts = read_counts(DATABASE_FILE)
+    remote = None
+    if not skip_bigquery:
+        with bigquery_client(*bigquery_settings()) as client:
+            remote = read_remote_tables(client, list_table_names(client))
+    result = compare(partitions, duckdb_counts, remote)
+    print(format_table(result.lines))
+    print("\n".join(["Mismatches:", *result.problems]) if result.problems else "OK")
+    return not result.problems
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -87,9 +150,23 @@ def main(argv: Sequence[str] | None = None) -> int:
             run_make_day2(args.seed, replace=args.replace)
         elif args.command == "ingest":
             run_ingest(args.load_date, sellers_day2=args.sellers_day2, replace=args.replace)
-        else:
+        elif args.command == "check-bigquery":
             run_check_bigquery()
-    except (DownloadError, Day2Error, IngestError, BigQueryCheckError) as error:
+        elif args.command == "load-duckdb":
+            run_load_duckdb()
+        elif args.command == "load-bigquery":
+            run_load_bigquery(rebuild=args.rebuild)
+        elif not run_check_raw(skip_bigquery=args.skip_bigquery):
+            return 1
+    except (
+        DownloadError,
+        Day2Error,
+        IngestError,
+        BronzeError,
+        DuckDBRawError,
+        BigQueryCheckError,
+        BigQueryRawError,
+    ) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     return 0

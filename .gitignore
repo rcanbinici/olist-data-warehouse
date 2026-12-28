@@ -6,6 +6,15 @@
 # Secrets and local settings
 .env
 
+# Terraform: the state is local, and the variables name the project. .terraform.lock.hcl is committed.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+!*.tfvars.example
+crash.log
+
 # Python
 .venv/
 __pycache__/

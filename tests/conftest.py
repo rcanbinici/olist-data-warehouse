@@ -1,12 +1,15 @@
 import hashlib
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
-from olist_dw.download import ExpectedFile
+from olist_dw import ingest
+from olist_dw.download import ExpectedFile, file_sha256
+from olist_dw.schemas import SELLERS, TABLES, Table
 
 FILES = {"orders.csv": b"order_id\n1\n2\n", "sellers.csv": b"seller_id\n7\n"}
 
@@ -34,3 +37,31 @@ def source(tmp_path: Path) -> Path:
     for name, data in FILES.items():
         (folder / name).write_bytes(data)
     return folder
+
+
+type AddPartition = Callable[..., Path]
+
+
+@pytest.fixture
+def add_partition(tmp_path: Path) -> AddPartition:
+    """Write a bronze partition with the real ingest code: one row per given value, repeated in every column."""
+
+    def add(table: Table, load_date: str, values: list[str], source_file: str | None = None) -> Path:
+        csv_file = tmp_path / "csv" / (source_file or table.source_file)
+        csv_file.parent.mkdir(exist_ok=True)
+        rows = [",".join([value] * len(table.columns)) for value in values]
+        csv_file.write_text("\n".join([",".join(table.columns), *rows]) + "\n", encoding="utf-8")
+        source = ingest.Source(table, csv_file, file_sha256(csv_file))
+        ingest.load([source], Path("data/bronze"), date.fromisoformat(load_date), replace=True)
+        return Path("data/bronze", table.name, f"load_date={load_date}")
+
+    return add
+
+
+@pytest.fixture
+def bronze(add_partition: AddPartition) -> Path:
+    """A tiny bronze layer: one row per table, and a second load date with two rows for the sellers."""
+    for table in TABLES:
+        add_partition(table, "2018-10-18", ["01"])
+    add_partition(SELLERS, "2018-10-25", ["01", "02"], "sellers_day2_SYNTHETIC.csv")
+    return Path("data/bronze")

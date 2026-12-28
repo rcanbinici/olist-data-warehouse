@@ -1,5 +1,7 @@
-"""Check the access to the BigQuery sandbox without creating anything."""
+"""Connect to the BigQuery sandbox, and check the access without creating anything."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from google.api_core.exceptions import GoogleAPICallError
@@ -18,7 +20,7 @@ CREDENTIALS_HELP = (
 
 
 class BigQueryCheckError(Exception):
-    """A failed check, with a message that says how to fix it."""
+    """A failed request to BigQuery, with a message that says how to fix it."""
 
 
 @dataclass(frozen=True)
@@ -28,17 +30,23 @@ class BigQueryAccess:
     dataset_count: int
 
 
-def check_bigquery(project: str | None, location: str) -> BigQueryAccess:
+@contextmanager
+def bigquery_client(project: str | None, location: str) -> Iterator[bigquery.Client]:
+    """Give a client, and explain the errors of everything that is done with it."""
     if not project:
         raise BigQueryCheckError(PROJECT_HELP)
     try:
-        client = bigquery.Client(project=project, location=location)
-        client.query_and_wait("SELECT 1")
-        dataset_count = sum(1 for _ in client.list_datasets())
+        yield bigquery.Client(project=project, location=location)
     except (DefaultCredentialsError, RefreshError):
         raise BigQueryCheckError(CREDENTIALS_HELP.format(project=project)) from None
     except TransportError:
         raise BigQueryCheckError("Could not reach Google Cloud. Check the network connection.") from None
     except GoogleAPICallError as error:
         raise BigQueryCheckError(f"BigQuery refused the request for project {project}: {error.message}") from None
-    return BigQueryAccess(project, location, dataset_count)
+
+
+def check_bigquery(project: str | None, location: str) -> BigQueryAccess:
+    with bigquery_client(project, location) as client:
+        client.query_and_wait("SELECT 1")
+        dataset_count = sum(1 for _ in client.list_datasets())
+        return BigQueryAccess(client.project, location, dataset_count)
