@@ -14,9 +14,9 @@ Target: M1–M8 by mid-January 2027.
 - Done when: fresh clone → `uv sync` → `uv run pytest` is green, and the download command verifies every file.
 
 ## M2 — Ingestion to bronze
-- [ ] Idempotent Polars loaders write Parquet partitioned by load date
-- [ ] A schema check per file; a file that does not match fails with a clear message
-- [ ] A seeded, clearly labelled synthetic "day 2" sellers file, loaded as a second load date
+- [x] Idempotent Polars loaders write Parquet partitioned by load date
+- [x] A schema check per file; a file that does not match fails with a clear message
+- [x] A seeded, clearly labelled synthetic "day 2" sellers file, loaded as a second load date
 - Done when: loading the same date twice changes nothing, and the day-2 load adds exactly one partition.
 
 ## M3 — Infrastructure and BigQuery

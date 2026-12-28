@@ -36,13 +36,17 @@ def load_manifest() -> list[ExpectedFile]:
     return [ExpectedFile(**entry) for entry in json.loads(text)]
 
 
+def file_sha256(path: Path) -> str:
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
 def find_mismatch(folder: Path, expected: ExpectedFile) -> str | None:
     """Describe what is wrong with one file, or return None if it matches the manifest."""
     path = folder / expected.name
     if not path.is_file():
         return f"{expected.name}: missing"
-    with path.open("rb") as file:
-        actual_sha256 = hashlib.file_digest(file, "sha256").hexdigest()
+    actual_sha256 = file_sha256(path)
     actual_size = path.stat().st_size
     if (actual_size, actual_sha256) == (expected.size, expected.sha256):
         return None
