@@ -20,9 +20,9 @@ Target: M1–M8 by mid-January 2027.
 - Done when: loading the same date twice changes nothing, and the day-2 load adds exactly one partition.
 
 ## M3 — Infrastructure and BigQuery
-- [ ] Terraform creates the BigQuery datasets (sandbox: no Cloud Storage)
-- [ ] The bronze Parquet files load into BigQuery raw tables once, with load jobs
-- [ ] DuckDB holds the same raw tables locally
+- [x] Terraform creates the BigQuery datasets (sandbox: no Cloud Storage)
+- [x] The bronze Parquet files load into BigQuery raw tables once, with load jobs
+- [x] DuckDB holds the same raw tables locally
 - Done when: `terraform plan` shows no changes after `apply`, and row counts match in DuckDB and BigQuery.
 
 ## M4 — dbt models
