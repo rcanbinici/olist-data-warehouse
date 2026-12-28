@@ -37,6 +37,24 @@ updates:
       - dependency-name: '*'
         update-types: ['version-update:semver-major']
 
+  # Paused by the limit of 0: in December 2026 attackers had access to HashiCorp's build systems, which also release the
+  # Google provider (bulletin HCSEC-2026-64). Raise the limit to 5 once HashiCorp says that upgrades are safe again.
+  - package-ecosystem: terraform
+    directory: /infra
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Europe/Istanbul
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: build(deps)
+    groups:
+      terraform:
+        patterns: ['*']
+
   # Reads the "frozen" comments in .pre-commit-config.yaml. The local ruff hooks are updated through uv.
   - package-ecosystem: pre-commit
     directory: /
