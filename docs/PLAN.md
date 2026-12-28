@@ -4,13 +4,13 @@ Status: [ ] not started · [~] in progress · [x] done. MVP = M1–M5 and M7.
 Target: M1–M8 by mid-January 2027.
 
 ## M1 — Setup: runnable skeleton and CI
-- [ ] uv project (Python 3.12, src layout, package `olist_dw`), ruff, pytest
-- [ ] `olist-dw download`: the Olist files from Kaggle or from a local folder into `data/raw/olist/`, verified by
+- [x] uv project (Python 3.12, src layout, package `olist_dw`), ruff, pytest
+- [x] `olist-dw download`: the Olist files from Kaggle or from a local folder into `data/raw/olist/`, verified by
   SHA-256 checksums; data is never committed
-- [ ] pre-commit: ruff, sqlfluff, a secret scanner and basic file hygiene
-- [ ] BigQuery sandbox project and `olist-dw check-bigquery`, an access check with Application Default Credentials
-- [ ] CI runs lint and tests on every pull request; actions pinned by SHA; Dependabot
-- [ ] ADR-0001: technology stack and the BigQuery sandbox constraints
+- [x] pre-commit: ruff, sqlfluff, a secret scanner and basic file hygiene
+- [x] BigQuery sandbox project and `olist-dw check-bigquery`, an access check with Application Default Credentials
+- [x] CI runs lint and tests on every pull request; actions pinned by SHA; Dependabot
+- [x] ADR-0001: technology stack and the BigQuery sandbox constraints
 - Done when: fresh clone → `uv sync` → `uv run pytest` is green, and the download command verifies every file.
 
 ## M2 — Ingestion to bronze
