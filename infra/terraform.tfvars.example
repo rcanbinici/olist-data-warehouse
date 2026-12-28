@@ -1,0 +1,3 @@
+# Copy this file to terraform.tfvars and fill in your values. Git ignores terraform.tfvars.
+project  = "your-project-id"
+location = "EU"
