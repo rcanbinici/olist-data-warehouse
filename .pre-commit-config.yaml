@@ -26,7 +26,7 @@ repos:
     hooks:
       - id: detect-secrets
         # These files are lists of checksums, which look like secrets but are not.
-        exclude: ^(src/olist_dw/olist_manifest\.json|uv\.lock|infra/\.terraform\.lock\.hcl)$
+        exclude: ^(src/olist_dw/olist_manifest\.json|uv\.lock|infra/\.terraform\.lock\.hcl|dbt/package-lock\.yml)$
         # The same goes for the pinned commits in this file; only those lines are skipped. The hook rewrites YAML
         # to `key: "value"` before it matches, hence the quotes in the pattern.
         args: [--exclude-lines, '^rev: "[0-9a-f]{40}"\s+# frozen: ']
