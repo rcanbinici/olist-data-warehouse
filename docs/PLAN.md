@@ -43,10 +43,10 @@ Target: M1–M8 by mid-January 2027.
 - Done when: a full run is green, and a failed task is retried and reported.
 
 ## M7 — Serving
-- [ ] A reporting layer in dbt, on DuckDB only, and `olist-dw export-reporting`, which writes it to committed CSV files
-- [ ] A Quarto dashboard answering five business questions: revenue trend, delivery performance by state,
+- [x] A reporting layer in dbt, on DuckDB only, and `olist-dw export-reporting`, which writes it to committed CSV files
+- [x] A Quarto dashboard answering five business questions: revenue trend, delivery performance by state,
   seller ranking, category mix, repeat-customer rate
-- [ ] Rendered locally as a static site, with the dbt docs as one static page next to it
+- [x] Rendered locally as a static site, with the dbt docs as one static page next to it
 - Done when: the dashboard and the dbt docs open from disk without a server or a running database.
 
 ## M8 — CI and showcase
