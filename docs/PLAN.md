@@ -33,8 +33,8 @@ Target: M1–M8 by mid-January 2027.
 - Done when: `dbt build` passes on DuckDB and on BigQuery.
 
 ## M5 — Data quality
-- [ ] Generic tests (unique, not null, relationships, accepted values), dbt unit tests, source freshness
-- [ ] A short data-quality report
+- [x] Generic tests (unique, not null, relationships, accepted values), dbt unit tests, source freshness
+- [x] A short data-quality report
 - Done when: every model has tests, and the report lists what the source data gets wrong.
 
 ## M6 — Orchestration
