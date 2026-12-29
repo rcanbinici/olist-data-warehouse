@@ -1,0 +1,142 @@
+# Airflow for local use, based on the official file for Airflow 3.4.1:
+# https://airflow.apache.org/docs/apache-airflow/3.4.1/docker-compose.yaml
+# Different here: LocalExecutor without Celery and Redis, no triggerer because no task is deferrable, our own image, and
+# Mailpit, which receives the alerts and sends nothing on. The passwords are for local use only.
+name: olist-data-warehouse
+
+x-airflow-common: &airflow-common
+  image: olist-data-warehouse-airflow:3.4.1
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+  environment: &airflow-common-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    # Each dbt process needs a few hundred MiB. This is the number of tasks at the same time, for all pools together.
+    AIRFLOW__CORE__PARALLELISM: "4"
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__CORE__FERNET_KEY: ""
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    # Cosmos runs dbt ls when the dbt project has changed, once per target.
+    AIRFLOW__CORE__DAGBAG_IMPORT_TIMEOUT: "120"
+    AIRFLOW__DAG_PROCESSOR__DAG_FILE_PROCESSOR_TIMEOUT: "180"
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://airflow:airflow@postgres/airflow # pragma: allowlist secret
+    AIRFLOW__API__BASE_URL: http://localhost:8080
+    AIRFLOW__API__WORKERS: "1"
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:-only-for-local-use-only-for-local-use-only-for-local-use-only-for} # pragma: allowlist secret
+    AIRFLOW__API_AUTH__JWT_ISSUER: airflow
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    AIRFLOW__COSMOS__ENABLE_TELEMETRY: "false"
+    AIRFLOW_CONN_SMTP_DEFAULT: >-
+      {"conn_type": "smtp", "host": "mailpit", "port": 1025, "extra": {"disable_ssl": true, "disable_tls": true}}
+    # The DAG's own database, never data/warehouse.duckdb.
+    OLIST_DUCKDB_PATH: /opt/olist/data/airflow/warehouse.duckdb
+    # From .env. Only these two values reach the containers. The DAG also has to load without them.
+    BQ_PROJECT: ${BQ_PROJECT:-bq-project-is-not-set}
+    BQ_LOCATION: ${BQ_LOCATION:-EU}
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./dbt:/opt/olist/dbt
+    # The mount above hides the packages in the image, so they are mounted from the image itself, read-only. After a
+    # rebuild these are the new ones; a volume would keep the old ones.
+    - type: image
+      source: olist-data-warehouse-airflow:3.4.1
+      target: /opt/olist/dbt/dbt_packages
+      image:
+        subpath: opt/olist/dbt/dbt_packages
+    # Not all of data/: the containers never see data/warehouse.duckdb.
+    - ./data/raw:/opt/olist/data/raw
+    - ./data/bronze:/opt/olist/data/bronze
+    - ./data/airflow:/opt/olist/data/airflow
+    - airflow-logs:/opt/airflow/logs
+  user: "${AIRFLOW_UID:-50000}:0"
+  # Nothing starts by itself with Docker Desktop.
+  restart: "no"
+  depends_on: &airflow-common-depends-on
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:17.12
+    restart: "no"
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow # pragma: allowlist secret
+      POSTGRES_DB: airflow
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 10s
+      retries: 5
+      start_period: 5s
+
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    restart: "no"
+    ports:
+      - "127.0.0.1:8025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      retries: 5
+      start_period: 5s
+
+  # Prepares the metadata database, the user and the pool, and then exits.
+  airflow-init:
+    <<: *airflow-common
+    environment:
+      <<: *airflow-common-env
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: airflow
+      _AIRFLOW_WWW_USER_PASSWORD: airflow # pragma: allowlist secret
+    command: ["airflow", "pools", "set", "duckdb", "1", "DuckDB allows one writer, so one task at a time"]
+
+  airflow-apiserver:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    depends_on: &airflow-after-init
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  # With the LocalExecutor the tasks run in this container.
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8974/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    depends_on:
+      <<: *airflow-after-init
+      airflow-apiserver:
+        condition: service_healthy
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
+      interval: 60s
+      timeout: 30s
+      retries: 5
+      start_period: 60s
+    depends_on:
+      <<: *airflow-after-init
+
+volumes:
+  postgres-data:
+  airflow-logs:

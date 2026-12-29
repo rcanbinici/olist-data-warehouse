@@ -1,0 +1,10 @@
+# Nothing goes into the image unless it is listed here: no data, credentials, .env or .venv.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!src/
+!dbt/dbt_project.yml
+!dbt/packages.yml
+!dbt/package-lock.yml
+**/__pycache__
