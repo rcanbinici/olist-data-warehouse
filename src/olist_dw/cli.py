@@ -25,6 +25,7 @@ from olist_dw.download import DownloadError, copy_from_folder, download, fetch_f
 from olist_dw.duckdb_raw import DuckDBRawError, load_duckdb, read_counts
 from olist_dw.ingest import IngestError, ingest_raw, ingest_sellers_day2
 from olist_dw.raw_check import compare, format_table
+from olist_dw.reporting_export import ReportingExportError, export_reporting
 
 # Relative to the working directory: the commands are run from the root of the repository.
 RAW_FOLDER = Path("data/raw/olist")
@@ -32,6 +33,7 @@ DAY2_FILE = Path("data/raw/synthetic") / DAY2_FILE_NAME
 DATA_FOLDER = Path("data")
 BRONZE_FOLDER = DATA_FOLDER / "bronze"
 DEFAULT_DATABASE_FILE = DATA_FOLDER / "warehouse.duckdb"
+DASHBOARD_DATA_FOLDER = Path("dashboard/data")
 ENV_FILE = Path(".env")
 
 
@@ -84,6 +86,10 @@ def build_parser() -> argparse.ArgumentParser:
     check_parser = commands.add_parser("check-raw", help="compare the row counts of bronze, DuckDB and BigQuery")
     check_parser.add_argument("--skip-bigquery", action="store_true", help="compare only bronze and DuckDB")
     add_until_option(check_parser)
+
+    commands.add_parser(
+        "export-reporting", help=f"write the reporting tables of DuckDB to CSV files in {DASHBOARD_DATA_FOLDER}"
+    )
     return parser
 
 
@@ -165,6 +171,11 @@ def run_check_raw(*, skip_bigquery: bool, until: date | None) -> bool:
     return not result.problems
 
 
+def run_export_reporting() -> None:
+    for table in export_reporting(database_file(), DASHBOARD_DATA_FOLDER):
+        print(f"{table.file.as_posix()}: {table.rows} rows")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     load_dotenv(ENV_FILE)  # Variables that are already set win over the file.
@@ -181,6 +192,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             run_load_duckdb(until=args.until)
         elif args.command == "load-bigquery":
             run_load_bigquery(rebuild=args.rebuild, until=args.until)
+        elif args.command == "export-reporting":
+            run_export_reporting()
         elif not run_check_raw(skip_bigquery=args.skip_bigquery, until=args.until):
             return 1
     except (
@@ -191,6 +204,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         DuckDBRawError,
         BigQueryCheckError,
         BigQueryRawError,
+        ReportingExportError,
     ) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
