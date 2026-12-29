@@ -32,8 +32,11 @@ class Partition:
         return self.load_date, self.source_file
 
 
-def read_partitions(bronze: Path) -> dict[str, list[Partition]]:
-    """Return the partitions of every table by load date. One incomplete partition or missing table fails them all."""
+def read_partitions(bronze: Path, until: date | None = None) -> dict[str, list[Partition]]:
+    """Return the partitions of every table by load date. One incomplete partition or missing table fails them all.
+
+    With until, later load dates are left out, as if they had not arrived yet.
+    """
     partitions: dict[str, list[Partition]] = {}
     problems = []
     for table in TABLES:
@@ -47,6 +50,16 @@ def read_partitions(bronze: Path) -> dict[str, list[Partition]]:
                 partitions[table.name].append(read_partition(table, folder))
             except BronzeError as error:
                 problems.append(str(error))
+    if until is not None and not problems:
+        partitions = {
+            name: [partition for partition in found if partition.load_date <= until]
+            for name, found in partitions.items()
+        }
+        problems = [
+            f"{(bronze / name).as_posix()}: has no load date up to {until}."
+            for name, kept in partitions.items()
+            if not kept
+        ]
     if problems:
         raise BronzeError("\n".join(problems))
     return partitions

@@ -38,8 +38,8 @@ Target: M1–M8 by mid-January 2027.
 - Done when: every model has tests, and the report lists what the source data gets wrong.
 
 ## M6 — Orchestration
-- [ ] Airflow 3 in Docker Compose (official image, LocalExecutor)
-- [ ] One DAG: ingest → load → `dbt build` per model with Cosmos; retries, a backfill demo and failure alerts
+- [x] Airflow 3 in Docker Compose (official image, LocalExecutor)
+- [x] One DAG: ingest → load → `dbt build` per model with Cosmos; retries, a backfill demo and failure alerts
 - Done when: a full run is green, and a failed task is retried and reported.
 
 ## M7 — Serving

@@ -36,8 +36,8 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM", "PTH", "ANN"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# For the helper modules in tests/, in every import mode.
-pythonpath = ["tests"]
+# For the helper modules in tests/, in every import mode, and for the module in dags/ that needs no Airflow.
+pythonpath = ["tests", "dags"]
 addopts = "--cov=olist_dw --cov-report=term-missing"
 
 [dependency-groups]

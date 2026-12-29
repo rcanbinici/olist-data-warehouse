@@ -7,7 +7,7 @@ be gone as soon as they are loaded.
 import json
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from enum import Enum
 from pathlib import Path
 
@@ -95,10 +95,20 @@ def load_bigquery(
     ingested_at: datetime,
     *,
     rebuild: bool,
+    until: date | None = None,
 ) -> Iterator[RawLoad]:
-    """Load what is missing, or everything with rebuild. All tables are checked before the first load job starts."""
+    """Load what is missing, or everything with rebuild. All tables are checked before the first load job starts.
+
+    The partitions are already limited to until. It is needed here only to refuse tables that are past it.
+    """
     existing = list_table_names(client)  # Before anything else: it fails if the dataset does not exist.
     remote = {} if rebuild else read_remote_tables(client, existing)
+    if until is not None and (later := find_later_load_dates(remote, until)):
+        raise BigQueryRawError(
+            f"BigQuery already has load dates after {until}: {', '.join(map(str, later))}. The sandbox cannot delete "
+            "rows, so the tables cannot go back to that date. Nothing was loaded. Use a later --until. To replace all "
+            f"raw tables instead: olist-dw load-bigquery --until {until} --rebuild"
+        )
     decisions = {table: decide(partitions[table.name], remote.get(table.name, {}), rebuild=rebuild) for table in TABLES}
     problems = [] if rebuild else find_tables_without_ingestion_time(client, existing)
     problems += [f"{table.name}, {problem}" for table, decision in decisions.items() for problem in decision.problems]
@@ -115,6 +125,10 @@ def load_bigquery(
         else:
             for partition in decision.partitions:
                 yield append_partition(client, table, partition, temporary_folder, ingested_at)
+
+
+def find_later_load_dates(remote: Mapping[str, RemoteTable], until: date) -> list[date]:
+    return sorted({load_date for table in remote.values() for load_date, _source_file in table if load_date > until})
 
 
 def find_tables_without_ingestion_time(client: bigquery.Client, existing: Sequence[str]) -> list[str]:

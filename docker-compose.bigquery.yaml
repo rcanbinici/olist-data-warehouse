@@ -1,0 +1,15 @@
+# Adds the Google credentials, for a manual run with the target bigquery only:
+#   docker compose -f docker-compose.yaml -f docker-compose.bigquery.yaml up -d
+# They are mounted read-only into the one container that runs the tasks, and are never copied into the image.
+services:
+  airflow-scheduler:
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/google-adc.json
+    volumes:
+      - type: bind
+        # The default is where gcloud keeps the file on Windows. Set GOOGLE_ADC_FILE in .env for another place.
+        source: ${GOOGLE_ADC_FILE:-${APPDATA}/gcloud/application_default_credentials.json}
+        target: /run/secrets/google-adc.json
+        read_only: true
+        bind:
+          create_host_path: false

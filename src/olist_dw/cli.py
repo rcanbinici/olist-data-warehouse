@@ -31,8 +31,17 @@ RAW_FOLDER = Path("data/raw/olist")
 DAY2_FILE = Path("data/raw/synthetic") / DAY2_FILE_NAME
 DATA_FOLDER = Path("data")
 BRONZE_FOLDER = DATA_FOLDER / "bronze"
-DATABASE_FILE = DATA_FOLDER / "warehouse.duckdb"
+DEFAULT_DATABASE_FILE = DATA_FOLDER / "warehouse.duckdb"
 ENV_FILE = Path(".env")
+
+
+def add_until_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--until",
+        type=date.fromisoformat,
+        metavar="YYYY-MM-DD",
+        help="leave out the load dates after this one (default: use all load dates)",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -58,7 +67,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     commands.add_parser("check-bigquery", help="check the access to the BigQuery project; creates nothing")
-    commands.add_parser("load-duckdb", help=f"rebuild the raw tables in {DATABASE_FILE} from the bronze layer")
+    duckdb_parser = commands.add_parser(
+        "load-duckdb",
+        help=f"rebuild the raw tables in {DEFAULT_DATABASE_FILE}, or in OLIST_DUCKDB_PATH, from the bronze layer",
+    )
+    add_until_option(duckdb_parser)
 
     bigquery_parser = commands.add_parser(
         "load-bigquery", help=f"load the bronze partitions that are missing in the BigQuery dataset {DATASET}"
@@ -66,9 +79,11 @@ def build_parser() -> argparse.ArgumentParser:
     bigquery_parser.add_argument(
         "--rebuild", action="store_true", help="replace all raw tables; this uses up more of the lifetime storage quota"
     )
+    add_until_option(bigquery_parser)
 
     check_parser = commands.add_parser("check-raw", help="compare the row counts of bronze, DuckDB and BigQuery")
     check_parser.add_argument("--skip-bigquery", action="store_true", help="compare only bronze and DuckDB")
+    add_until_option(check_parser)
     return parser
 
 
@@ -110,18 +125,23 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-def run_load_duckdb() -> None:
-    partitions = read_partitions(BRONZE_FOLDER)
-    load_duckdb(partitions, DATABASE_FILE, utc_now())
+def database_file() -> Path:
+    """Return the DuckDB file: the same variable and the same default as in dbt/profiles.yml."""
+    return Path(os.environ.get("OLIST_DUCKDB_PATH") or DEFAULT_DATABASE_FILE)
+
+
+def run_load_duckdb(*, until: date | None) -> None:
+    partitions = read_partitions(BRONZE_FOLDER, until)
+    load_duckdb(partitions, database_file(), utc_now())
     for table, loaded in partitions.items():
         print(f"{table}: {describe(loaded)}")
 
 
-def run_load_bigquery(*, rebuild: bool) -> None:
-    partitions = read_partitions(BRONZE_FOLDER)
+def run_load_bigquery(*, rebuild: bool, until: date | None) -> None:
+    partitions = read_partitions(BRONZE_FOLDER, until)
     with bigquery_client(*bigquery_settings()) as client:
         # Printed one by one: if a later job fails, the output shows what is already loaded.
-        for load in load_bigquery(client, partitions, DATA_FOLDER, utc_now(), rebuild=rebuild):
+        for load in load_bigquery(client, partitions, DATA_FOLDER, utc_now(), rebuild=rebuild, until=until):
             status = f"loaded, job {load.job_id}" if load.job_id else "up to date"
             print(f"{load.table}: {describe(load.partitions)}, {status}")
         size = dataset_bytes(client) / 1024**2
@@ -131,10 +151,10 @@ def run_load_bigquery(*, rebuild: bool) -> None:
     )
 
 
-def run_check_raw(*, skip_bigquery: bool) -> bool:
+def run_check_raw(*, skip_bigquery: bool, until: date | None) -> bool:
     """Print the comparison and return whether everything matches."""
-    partitions = read_partitions(BRONZE_FOLDER)
-    duckdb_counts = read_counts(DATABASE_FILE)
+    partitions = read_partitions(BRONZE_FOLDER, until)
+    duckdb_counts = read_counts(database_file())
     remote = None
     if not skip_bigquery:
         with bigquery_client(*bigquery_settings()) as client:
@@ -158,10 +178,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "check-bigquery":
             run_check_bigquery()
         elif args.command == "load-duckdb":
-            run_load_duckdb()
+            run_load_duckdb(until=args.until)
         elif args.command == "load-bigquery":
-            run_load_bigquery(rebuild=args.rebuild)
-        elif not run_check_raw(skip_bigquery=args.skip_bigquery):
+            run_load_bigquery(rebuild=args.rebuild, until=args.until)
+        elif not run_check_raw(skip_bigquery=args.skip_bigquery, until=args.until):
             return 1
     except (
         DownloadError,
