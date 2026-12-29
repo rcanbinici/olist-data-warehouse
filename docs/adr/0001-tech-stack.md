@@ -16,7 +16,7 @@ sandbox: a project without a billing account. That sets hard limits:
 - dbt Core 1.x with the DuckDB and BigQuery adapters.
 - Polars writes the bronze layer as Parquet files.
 - Airflow 3 orchestrates, with the official image and the LocalExecutor in Docker Compose.
-- Evidence builds the dashboard as a static site on GitHub Pages.
+- Evidence builds the dashboard as a static site on GitHub Pages. Replaced by Quarto: see [ADR-0007](0007-serving.md).
 - The source data is a single snapshot, so changes over time need a second load: a "day 2" sellers file, generated
   with a fixed seed and labelled synthetic wherever it appears.
 

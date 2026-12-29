@@ -2,8 +2,8 @@
 
 ## Pipeline
 
-Solid boxes and arrows are built: everything from the raw CSV files to the marts, in both databases. Dashed ones are
-planned; [PLAN.md](PLAN.md) shows the progress.
+Solid boxes and arrows are built: everything from the raw CSV files to the marts, in both databases, and from there to
+the dashboard, on DuckDB only. Dashed ones are planned; [PLAN.md](PLAN.md) shows the progress.
 
 ```mermaid
 flowchart LR
@@ -19,17 +19,25 @@ flowchart LR
         staging -- "18 checks" --> findings["dq_findings<br/>table in the marts"]
         staging -- "DuckDB only" --> snapshot["snap_sellers<br/>snapshot"]
         snapshot -. "test: same versions" .- marts
+        marts -- "DuckDB only" --> reporting["Reporting<br/>rpt_ tables"]
     end
-    marts -. "DuckDB only" .-> evidence["Evidence site<br/>GitHub Pages"]
+    reporting -- "export-reporting" --> files["dashboard/data<br/>CSV files, committed"]
+    findings -- "export-reporting" --> files
+    files -- "quarto render" --> site["Dashboard<br/>static HTML"]
+    dbt -- "dbt docs generate --static" --> docs["dbt docs<br/>one static page"]
+    site -.-> pages["GitHub Pages"]
+    docs -.-> pages
 
     classDef planned stroke-dasharray: 5 5
-    class evidence planned
+    class pages planned
 ```
 
 The commands can be run by hand or by Airflow. The DAG writes its own DuckDB file.
 
-The public site is built from DuckDB because BigQuery sandbox tables expire after 60 days. The reasons behind the
-stack are in [ADR-0001](adr/0001-tech-stack.md), those behind the bronze layer in
+The dashboard is built from DuckDB because BigQuery sandbox tables expire after 60 days. It reads only the committed CSV
+files, so rendering it needs no database. The reasons are in [ADR-0007](adr/0007-serving.md).
+
+The reasons behind the stack are in [ADR-0001](adr/0001-tech-stack.md), those behind the bronze layer in
 [ADR-0002](adr/0002-bronze-layer.md) and those behind the raw tables in [ADR-0003](adr/0003-raw-tables.md). Terraform
 creates the BigQuery datasets; the loads create the raw tables and dbt creates everything after them.
 
@@ -66,6 +74,7 @@ flowchart LR
 | Staging | `staging` | `olist_staging` | views, one per raw table |
 | Intermediate | `intermediate` | `olist_intermediate` | views |
 | Marts | `marts` | `olist_marts` | tables: the star schema and `dq_findings` |
+| Reporting | `reporting` | none | tables: the metrics of the dashboard |
 | Snapshot | `snapshots` | none | a table with the seller history |
 
 ## Star schema
