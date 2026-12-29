@@ -3,11 +3,12 @@
 An ELT pipeline that turns the raw Olist Brazilian e-commerce files (about 100,000 real orders) into a tested star
 schema and a public dashboard. It is designed to run locally on DuckDB and in the cloud on the free BigQuery sandbox.
 
-**Status:** in progress. The verified download, the bronze layer, the raw tables and the dbt models work in DuckDB and
-BigQuery. Orchestration and the dashboard are planned: see the [plan](docs/PLAN.md), the
-[architecture](docs/architecture.md) and the decisions on [technology](docs/adr/0001-tech-stack.md), the
-[bronze layer](docs/adr/0002-bronze-layer.md), the [raw tables](docs/adr/0003-raw-tables.md) and the
-[dbt models](docs/adr/0004-dbt-models.md).
+**Status:** in progress. The verified download, the bronze layer, the raw tables, the dbt models and the
+[data-quality checks](docs/data-quality.md) work in DuckDB and BigQuery. Orchestration and the dashboard are planned:
+see the [plan](docs/PLAN.md), the [architecture](docs/architecture.md) and the decisions on
+[technology](docs/adr/0001-tech-stack.md), the [bronze layer](docs/adr/0002-bronze-layer.md), the
+[raw tables](docs/adr/0003-raw-tables.md), the [dbt models](docs/adr/0004-dbt-models.md) and
+[data quality](docs/adr/0005-data-quality.md).
 
 ## Quickstart
 
@@ -25,7 +26,7 @@ uv run olist-dw check-raw --skip-bigquery
 
 `download` puts the 9 CSV files into `data/raw/olist/` and checks each one by size and SHA-256. The next three commands
 build the [bronze layer](#bronze-layer), and the last two load it into DuckDB and compare the row counts. Running any
-of them again gives the same result. The next step is to build the [dbt models](#dbt-models).
+of them again gives the same rows. The next step is to build the [dbt models](#dbt-models).
 
 ### Kaggle access
 
@@ -105,16 +106,20 @@ uv run olist-dw load-bigquery    # load the partitions that are missing, one loa
 uv run olist-dw check-raw        # compare the row counts of bronze, DuckDB and BigQuery
 ```
 
+- Both loads add the column `_ingested_at` to every row: the UTC instant of the load run. `load-duckdb` rebuilds every
+  table, so each run sets a new one for all rows. `load-bigquery` sets it only for the partitions that it loads.
 - `check-raw` exits with 1 if anything differs. `--skip-bigquery` compares only bronze and DuckDB.
 - `load-bigquery` records the SHA-256 of every loaded source file in the description of its table. If the row counts or
   the checksums do not match bronze, it loads nothing and says why. `--rebuild` then replaces all 8 tables.
+- `load-bigquery` also refuses tables that an older version loaded without `_ingested_at`, until you use `--rebuild`.
 - An interrupted `load-bigquery` continues with the missing partitions on the next run. There is one exception: after
   an interruption between a load job and the update of its checksum, the next run refuses that table and loads nothing
   until you use `--rebuild`.
-- **BigQuery tables expire.** The sandbox deletes every table 60 days after it was created. `load-bigquery` then loads
-  it again.
+- **BigQuery tables expire.** The sandbox deletes every table 60 days after it was created. `--rebuild` replaces the
+  rows, but the table keeps its creation date: the current raw tables expire on 2027-02-26, whatever `--rebuild` does.
+  After that, run `load-bigquery` before `dbt build`; it creates the tables again.
 - **Storage is limited for good.** The sandbox allows 10 GiB over its lifetime, and deleted or replaced data still
-  counts. All raw tables together take about 84 MiB, for the first load, for every reload and for every `--rebuild`.
+  counts. All raw tables together take about 88 MiB, for the first load, for every reload and for every `--rebuild`.
 - Close other programs that have `data/warehouse.duckdb` open before a load. They need DuckDB 2.0 or later to read it.
 
 ## dbt models
@@ -142,7 +147,10 @@ uv run dbt build
 - If you ran only `uv run dbt build`, the snapshot has the first load date and the test fails. Run the snapshot for
   2018-10-25 and then `uv run dbt build` again.
 - Running the sequence again adds no rows to the snapshot. Later, `uv run dbt build` alone is enough.
-- To work on a copy of the database, set `OLIST_DUCKDB_PATH` to its path.
+- After another `load-duckdb`, run `uv run dbt build`. The snapshot sees the same load dates and adds nothing.
+- The build shows 18 warnings. They are the [known problems](docs/data-quality.md) of the source data; a new one fails.
+- To work on a copy of the database, set `OLIST_DUCKDB_PATH` to its path. Only dbt uses it: `load-duckdb` and
+  `check-raw` always use `data/warehouse.duckdb`.
 
 ### Build on BigQuery (optional)
 
@@ -161,8 +169,36 @@ uv run dbt build --target bigquery
 - A query that would read more than 1 GiB fails, to protect the monthly query quota of the sandbox.
 - Staging and intermediate models are views and take no storage. Every build writes the marts again, about 47 MiB, and
   that counts against the 10 GiB of lifetime storage.
-- One build with its tests processes about 272 MiB. BigQuery counts it as 861 MiB, because every query has a minimum;
+- One build with its tests processes about 566 MiB. BigQuery bills it as 1.8 GiB, because every query has a minimum;
   the sandbox includes 1 TiB per month.
+- Every build creates the marts again, so they expire 60 days after the last build. The raw tables do not: they keep
+  their own date, see [Raw tables](#raw-tables). Once they have expired, run `uv run olist-dw load-bigquery` first.
+
+### Tests and data quality
+
+`dbt build` runs all tests. To run only some of them on the models that are already built:
+
+```bash
+uv run dbt test --select path:tests/quality    # the 18 data-quality checks
+uv run dbt test --select test_type:unit        # the unit tests, on DuckDB only
+uv run dbt source freshness                    # how old the raw tables are
+```
+
+- **Quality checks** warn about known problems and fail on new ones. The table `dq_findings` in the marts has the count,
+  the threshold and the status of every check. [Data quality](docs/data-quality.md) explains each check, how to read the
+  table and what to do when a check fails.
+- **Unit tests** use fixed rows and no data from the database, but the models that they read have to exist in it. A
+  setting in `dbt/dbt_project.yml` turns them off on BigQuery.
+- **Windows:** when a unit test fails, dbt prints the difference with an arrow that many Windows consoles cannot encode,
+  and a traceback appears instead. Set this once per terminal:
+
+  ```bash
+  export PYTHONUTF8=1
+  ```
+
+- **Freshness** warns if a raw table was loaded more than a day ago and fails after 7 days. The dataset itself never
+  changes, so this only says when it was last loaded; `load-duckdb` makes it fresh again. `dbt build` does not check it.
+  For BigQuery, add `--target bigquery`.
 
 ### Models
 
@@ -172,6 +208,7 @@ uv run dbt build --target bigquery
 | Intermediate | `int_order_item_totals`, `int_order_payment_totals`, `int_order_latest_reviews` |
 | Dimensions | `dim_customer`, `dim_product`, `dim_seller` (type 2: one row per seller version), `dim_date` |
 | Facts | `fact_orders` (one row per order), `fact_order_items` (one row per item) |
+| Data quality | `dq_findings` (one row per check), in the marts |
 | Snapshot | `snap_sellers`, on DuckDB only |
 
 Every model has a description in the YAML file of its folder. The [architecture](docs/architecture.md) shows how the
