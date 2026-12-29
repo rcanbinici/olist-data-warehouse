@@ -4,7 +4,7 @@ import argparse
 import os
 import sys
 from collections.abc import Sequence
-from datetime import date
+from datetime import UTC, date, datetime
 from functools import partial
 from pathlib import Path
 
@@ -105,9 +105,14 @@ def run_check_bigquery() -> None:
     print(f"Datasets in the project: {access.dataset_count}")
 
 
+def utc_now() -> datetime:
+    """Return the ingestion time of a load run. A function of its own, so that tests can set the clock."""
+    return datetime.now(UTC)
+
+
 def run_load_duckdb() -> None:
     partitions = read_partitions(BRONZE_FOLDER)
-    load_duckdb(partitions, DATABASE_FILE)
+    load_duckdb(partitions, DATABASE_FILE, utc_now())
     for table, loaded in partitions.items():
         print(f"{table}: {describe(loaded)}")
 
@@ -116,7 +121,7 @@ def run_load_bigquery(*, rebuild: bool) -> None:
     partitions = read_partitions(BRONZE_FOLDER)
     with bigquery_client(*bigquery_settings()) as client:
         # Printed one by one: if a later job fails, the output shows what is already loaded.
-        for load in load_bigquery(client, partitions, DATA_FOLDER, rebuild=rebuild):
+        for load in load_bigquery(client, partitions, DATA_FOLDER, utc_now(), rebuild=rebuild):
             status = f"loaded, job {load.job_id}" if load.job_id else "up to date"
             print(f"{load.table}: {describe(load.partitions)}, {status}")
         size = dataset_bytes(client) / 1024**2

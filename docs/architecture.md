@@ -16,6 +16,7 @@ flowchart LR
     subgraph dbt["dbt, run once per database"]
         staging["Staging<br/>views"] --> intermediate["Intermediate<br/>views"]
         intermediate --> marts["Marts<br/>star schema, tables"]
+        staging -- "18 checks" --> findings["dq_findings<br/>table in the marts"]
         staging -- "DuckDB only" --> snapshot["snap_sellers<br/>snapshot"]
         snapshot -. "test: same versions" .- marts
     end
@@ -34,10 +35,10 @@ creates the BigQuery datasets; the loads create the raw tables and dbt creates e
 
 | Layer | DuckDB schema | BigQuery dataset | Built as |
 |---|---|---|---|
-| Raw | `raw` | `olist_raw` | tables, by `olist-dw` |
+| Raw | `raw` | `olist_raw` | tables, by `olist-dw`, with the time of the load in `_ingested_at` |
 | Staging | `staging` | `olist_staging` | views, one per raw table |
 | Intermediate | `intermediate` | `olist_intermediate` | views |
-| Marts | `marts` | `olist_marts` | tables |
+| Marts | `marts` | `olist_marts` | tables: the star schema and `dq_findings` |
 | Snapshot | `snapshots` | none | a table with the seller history |
 
 ## Star schema
@@ -55,3 +56,9 @@ erDiagram
 `dim_seller` keeps the history of the sellers and is computed in SQL, the same way in both databases. `snap_sellers`
 records the same history with a dbt snapshot. It exists on DuckDB only, because snapshots need `MERGE`, which the
 BigQuery sandbox does not allow. The reasons are in [ADR-0004](adr/0004-dbt-models.md).
+
+## Data quality
+
+Problem rows of the source stay in the models. 18 checks on the staging models count them against a threshold: known
+problems are warnings, and a new one fails the build. `dq_findings` has the result of every check. The checks are
+described in [data-quality.md](data-quality.md), and the reasons are in [ADR-0005](adr/0005-data-quality.md).

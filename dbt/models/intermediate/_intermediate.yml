@@ -4,12 +4,32 @@ models:
     columns:
       - name: order_id
         data_tests: [unique, not_null]
+      - name: item_count
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 1}
+      - name: items_total
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0}
+      - name: freight_total
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0}
 
   - name: int_order_payment_totals
     description: One row per order that has payments, with their sum.
     columns:
       - name: order_id
         data_tests: [unique, not_null]
+      - name: payment_total
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0}
 
   - name: int_order_latest_reviews
     description: >-
@@ -18,9 +38,19 @@ models:
     columns:
       - name: order_id
         data_tests: [unique, not_null]
+      - name: review_id
+        data_tests: [not_null]
+      - name: review_score
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 1, max_value: 5}
 
   - name: int_sellers_as_of
     description: >-
       The input of snap_sellers, on DuckDB only: the sellers of one load date, given by the variable as_of. Without it,
       a new snapshot starts with the earliest load date and an existing one takes the latest. The result is empty if the
       snapshot already has a newer version.
+    columns:
+      - name: seller_id
+        data_tests: [unique, not_null]
