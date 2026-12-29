@@ -4,11 +4,11 @@ An ELT pipeline that turns the raw Olist Brazilian e-commerce files (about 100,0
 schema and a public dashboard. It is designed to run locally on DuckDB and in the cloud on the free BigQuery sandbox.
 
 **Status:** in progress. The verified download, the bronze layer, the raw tables, the dbt models and the
-[data-quality checks](docs/data-quality.md) work in DuckDB and BigQuery. Orchestration and the dashboard are planned:
-see the [plan](docs/PLAN.md), the [architecture](docs/architecture.md) and the decisions on
+[data-quality checks](docs/data-quality.md) work in DuckDB and BigQuery, and [Airflow](#airflow) runs all of it. The
+dashboard is planned: see the [plan](docs/PLAN.md), the [architecture](docs/architecture.md) and the decisions on
 [technology](docs/adr/0001-tech-stack.md), the [bronze layer](docs/adr/0002-bronze-layer.md), the
-[raw tables](docs/adr/0003-raw-tables.md), the [dbt models](docs/adr/0004-dbt-models.md) and
-[data quality](docs/adr/0005-data-quality.md).
+[raw tables](docs/adr/0003-raw-tables.md), the [dbt models](docs/adr/0004-dbt-models.md),
+[data quality](docs/adr/0005-data-quality.md) and [orchestration](docs/adr/0006-orchestration.md).
 
 ## Quickstart
 
@@ -109,6 +109,9 @@ uv run olist-dw check-raw        # compare the row counts of bronze, DuckDB and 
 - Both loads add the column `_ingested_at` to every row: the UTC instant of the load run. `load-duckdb` rebuilds every
   table, so each run sets a new one for all rows. `load-bigquery` sets it only for the partitions that it loads.
 - `check-raw` exits with 1 if anything differs. `--skip-bigquery` compares only bronze and DuckDB.
+- With `--until 2018-10-18`, all three commands leave out the load dates after that day, as if they had not arrived yet.
+  `load-bigquery` refuses a date that BigQuery is already past, because the sandbox cannot delete rows.
+- `load-duckdb` and `check-raw` use another database file if `OLIST_DUCKDB_PATH` is set, like dbt.
 - `load-bigquery` records the SHA-256 of every loaded source file in the description of its table. If the row counts or
   the checksums do not match bronze, it loads nothing and says why. `--rebuild` then replaces all 8 tables.
 - `load-bigquery` also refuses tables that an older version loaded without `_ingested_at`, until you use `--rebuild`.
@@ -149,16 +152,15 @@ uv run dbt build
 - Running the sequence again adds no rows to the snapshot. Later, `uv run dbt build` alone is enough.
 - After another `load-duckdb`, run `uv run dbt build`. The snapshot sees the same load dates and adds nothing.
 - The build shows 18 warnings. They are the [known problems](docs/data-quality.md) of the source data; a new one fails.
-- To work on a copy of the database, set `OLIST_DUCKDB_PATH` to its path. Only dbt uses it: `load-duckdb` and
-  `check-raw` always use `data/warehouse.duckdb`.
+- To work on another database file, for example a copy, set `OLIST_DUCKDB_PATH` to its path. dbt, `load-duckdb` and
+  `check-raw` all use it. It can be exported or set in `.env`; an exported value wins over the file.
 
 ### Build on BigQuery (optional)
 
-The [raw tables](#raw-tables) and the [datasets](#bigquery-datasets-optional) have to exist. `BQ_PROJECT` must be
-exported for `dbt --target bigquery`. In Git Bash, load `.env` before dbt:
+The [raw tables](#raw-tables) and the [datasets](#bigquery-datasets-optional) have to exist. dbt needs `BQ_PROJECT`. It
+reads `.env` from the folder in which it runs, so the value there is enough and nothing has to be exported:
 
 ```bash
-set -a; source .env; set +a
 uv run dbt debug --target bigquery
 uv run dbt build --target bigquery
 ```
@@ -213,6 +215,110 @@ uv run dbt source freshness                    # how old the raw tables are
 
 Every model has a description in the YAML file of its folder. The [architecture](docs/architecture.md) shows how the
 tables relate.
+
+## Airflow
+
+One DAG, `olist_pipeline`, runs the pipeline for one load date: ingest, load the raw tables, check them, and dbt with
+one task per model. It needs [Docker Desktop](https://docs.docker.com/desktop/) or Docker Engine 28 or later with
+Compose 2.35 or later. In a run on DuckDB the containers used up to 1.8 GiB of memory together. In a run on BigQuery it
+was up to 2.5 GiB: its tasks are not in the one-slot pool of DuckDB, so up to four dbt processes run at once
+(`AIRFLOW__CORE__PARALLELISM`). The image takes 4.8 GB on disk. The stack has been tested only on Windows with Docker
+Desktop.
+
+```bash
+docker compose up -d --build --wait    # the first build takes several minutes
+docker compose stop                    # stop; the runs and the database stay
+docker compose down                    # stop and remove the containers; the same data stays
+```
+
+- Airflow is at <http://localhost:8080>, user `airflow`, password `airflow`. Both work only on this computer.
+- Alerts arrive in Mailpit at <http://localhost:8025>. It sends nothing on, so no mail account is needed.
+- Nothing starts by itself with Docker Desktop. Run the same `up` command after a change in `src/`, `uv.lock` or
+  `dbt/packages.yml`; changes in `dags/` and in the dbt models need no rebuild.
+- The DAG has its own database, `data/airflow/warehouse.duckdb`. It never touches `data/warehouse.duckdb`. Before a
+  run, close programs that have the file open.
+- Pause the DAG before you run `airflow dags test` while the containers are up, and unpause it afterwards. Otherwise the
+  scheduler also runs some of the test's tasks, with the normal settings and against `data/airflow`.
+- The triggerer is shown as unhealthy in Airflow. It is left out on purpose, because no task needs it.
+
+### Run both load dates
+
+```bash
+docker compose exec airflow-scheduler airflow backfill create --dag-id olist_pipeline \
+  --from-date 2018-10-18 --to-date 2018-10-25 --max-active-runs 1
+```
+
+- `--max-active-runs 1` is required. A backfill ignores the limit of the DAG, and two runs at the same time would write
+  into the same database in turns.
+- For the same reason, start no manual run while a backfill is going on. Airflow counts the two kinds separately, so it
+  does not make one wait for the other.
+- The DAG is not paused, but it starts nothing by itself: its schedule ended with the second load date.
+- The first run sees only the data of 2018-10-18, as on that day. One run takes about 11 minutes, because DuckDB
+  allows one writer and the 72 dbt commands run one after the other.
+- The logical date of a run is its load date. A date without a source file skips the ingest and uses what is there.
+- **Run the latest load date again** by clearing its run in Airflow, or with this command. It gives the same warehouse.
+
+  ```bash
+  docker compose exec airflow-scheduler airflow dags clear olist_pipeline --run-id "backfill__2018-10-25T00:00:00+00:00"
+  ```
+
+- **An older load date cannot run again after a newer one**: the snapshot already has the newer versions, and its test
+  fails. Reset the database instead.
+
+To reset the database, delete it and do both runs again. `--reprocess-behavior completed` is needed because the runs
+already exist:
+
+```bash
+rm -f data/airflow/warehouse.duckdb data/airflow/warehouse.duckdb.wal
+docker compose exec airflow-scheduler airflow backfill create --dag-id olist_pipeline \
+  --from-date 2018-10-18 --to-date 2018-10-25 --max-active-runs 1 --reprocess-behavior completed
+```
+
+### Retries and alerts
+
+Every task is tried three times, with a growing pause. An e-mail follows when a task has failed for the last time, and
+another when the run has failed. Two parameters show this on the task `check_raw`:
+
+```bash
+docker compose exec airflow-scheduler airflow dags trigger olist_pipeline \
+  --logical-date 2018-10-25T01:00 --conf '{"fail_first_try": true}'    # one retry, then success
+docker compose exec airflow-scheduler airflow dags trigger olist_pipeline \
+  --logical-date 2018-10-25T02:00 --conf '{"fail_always": true}'       # the run fails, and two e-mails arrive
+```
+
+A new [data problem](docs/data-quality.md) also fails the run, but the marts and `dq_findings` are built before that.
+
+### Run on BigQuery by hand
+
+BigQuery is never scheduled. The second Compose file mounts the credentials of `gcloud`, read-only, and is needed only
+for this run. The [datasets](#bigquery-datasets-optional) and `BQ_PROJECT` in `.env` have to exist.
+
+```bash
+docker compose -f docker-compose.yaml -f docker-compose.bigquery.yaml up -d --wait
+docker compose exec airflow-scheduler airflow dags trigger olist_pipeline \
+  --logical-date 2018-10-25T12:00 --conf '{"target": "bigquery"}'
+```
+
+Wait until the run has finished. This list, or the grid of the DAG in Airflow, has to show `success` or `failed` for it,
+and no run that is `queued` or `running`:
+
+```bash
+docker compose exec airflow-scheduler airflow dags list-runs olist_pipeline
+```
+
+Only then remove the credentials from the containers:
+
+```bash
+docker compose up -d --wait
+```
+
+- Both `up` commands recreate the scheduler, and the tasks run in it: a task that is still running would be killed. So
+  start the first one, too, only when no run is in progress.
+- The logical date is 2018-10-25T12:00 because the backfill already has the run of midnight, and two runs of a DAG
+  cannot have the same logical date. A later run on the same day needs another time.
+- The load date has to be 2018-10-25 if BigQuery already has both load dates: the sandbox cannot delete rows, so
+  `load-bigquery` refuses to go back.
+- Outside Windows, set `GOOGLE_ADC_FILE` in `.env` to the path of the credentials file.
 
 ## Development
 

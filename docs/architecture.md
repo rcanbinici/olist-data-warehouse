@@ -26,10 +26,37 @@ flowchart LR
     class evidence planned
 ```
 
+The commands can be run by hand or by Airflow. The DAG writes its own DuckDB file.
+
 The public site is built from DuckDB because BigQuery sandbox tables expire after 60 days. The reasons behind the
 stack are in [ADR-0001](adr/0001-tech-stack.md), those behind the bronze layer in
 [ADR-0002](adr/0002-bronze-layer.md) and those behind the raw tables in [ADR-0003](adr/0003-raw-tables.md). Terraform
 creates the BigQuery datasets; the loads create the raw tables and dbt creates everything after them.
+
+## Orchestration
+
+One run of the DAG `olist_pipeline` builds the warehouse as it was on its load date, which is the logical date of the run.
+
+```mermaid
+flowchart LR
+    ingest["ingest<br/>bronze of the load date"] --> target{"target"}
+    target -- "duckdb (default)" --> load["load_duckdb<br/>--until load date"] --> check["check_raw"] --> fresh["source_freshness"]
+    target -- "bigquery (by hand)" --> loadbq["load_bigquery<br/>--until load date"] --> dbtbq["dbt_bigquery<br/>one task per model"]
+    fresh --> staging
+    subgraph dbtduck["dbt_duckdb, one task per model"]
+        staging["staging<br/>and tests"] --> models["intermediate and marts<br/>and tests"]
+        staging --> findings["dq_findings"] --> quality["18 quality tests"]
+        staging --> snap["snap_sellers"] --> agree["same versions<br/>as dim_seller"]
+        models --> agree
+    end
+    quality -. "a task fails for the last time,<br/>or the run fails" .-> mail["E-mail<br/>Mailpit"]
+```
+
+- A test with one parent runs directly after its model and stops what follows. A test with several parents, such as the
+  quality tests, is a task at the end of its branch: it fails the run, but the marts are built.
+- All tasks that open the DuckDB file share a pool with one slot, because DuckDB allows one writer.
+- Airflow runs in Docker Compose with the LocalExecutor: an API server, a scheduler that also runs the tasks, a DAG
+  processor, Postgres for the metadata and Mailpit. The reasons are in [ADR-0006](adr/0006-orchestration.md).
 
 ## Layers
 
