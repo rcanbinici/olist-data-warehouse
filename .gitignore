@@ -29,3 +29,6 @@ __pycache__/
 .coverage
 htmlcov/
 dist/
+
+# The rendered dashboard. dashboard/data/ is committed. Quarto adds its working files to dashboard/.gitignore.
+/dashboard/_site/
