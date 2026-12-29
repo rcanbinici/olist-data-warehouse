@@ -79,6 +79,11 @@ models:
         description: Calendar days from the purchase to the delivery to the customer, null without a delivery date.
       - name: item_count
         description: 0 for an order without items, like items_total and freight_total.
+        data_tests: [not_null]
+      - name: items_total
+        data_tests: [not_null]
+      - name: freight_total
+        data_tests: [not_null]
       - name: payment_total
         description: The sum of all payments, null if the source has no payment for the order.
       - name: latest_review_score
@@ -121,3 +126,34 @@ models:
       - dbt_utils.unique_combination_of_columns:
           arguments:
             combination_of_columns: [order_id, order_item_id]
+
+  - name: dq_findings
+    description: >-
+      One row per data-quality check, with the number of problem rows found in this build. The tests in tests/quality
+      use the same queries.
+    columns:
+      - name: check_name
+        description: The name of the check, of its test and of its threshold in dbt_project.yml.
+        data_tests: [unique, not_null]
+      - name: description
+        description: What one finding is.
+        data_tests: [not_null]
+      - name: model_name
+        description: The staging model that has the problem rows.
+        data_tests: [not_null]
+      - name: finding_count
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0}
+      - name: threshold
+        description: The known number of findings, from the variable dq_thresholds.
+        data_tests: [not_null]
+      - name: status
+        description: >-
+          new above the threshold, improved below it (also with 0 findings), known at the threshold, and ok if both are 0.
+          If it is new, the test of the check fails.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [ok, improved, known, new]}
