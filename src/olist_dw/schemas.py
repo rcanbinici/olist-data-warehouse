@@ -6,6 +6,9 @@ planned model needs them.
 
 from dataclasses import dataclass
 
+# The loads into the raw tables add this column: the UTC instant of the load run. Bronze does not have it.
+INGESTED_AT = "_ingested_at"
+
 
 @dataclass(frozen=True)
 class Table:

@@ -2,12 +2,13 @@
 
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 
 import duckdb
 
 from olist_dw.bronze import Partition, PartitionKey
-from olist_dw.schemas import TABLES, Table
+from olist_dw.schemas import INGESTED_AT, TABLES, Table
 
 SCHEMA = "raw"
 
@@ -32,14 +33,14 @@ def open_database(database: Path, *, read_only: bool) -> Iterator[duckdb.DuckDBP
         yield connection
 
 
-def load_duckdb(partitions: Mapping[str, Sequence[Partition]], database: Path) -> None:
+def load_duckdb(partitions: Mapping[str, Sequence[Partition]], database: Path, ingested_at: datetime) -> None:
     """Rebuild all raw tables in one transaction, so that a failure leaves the previous state."""
     with open_database(database, read_only=False) as connection:
         connection.begin()
         try:
             connection.execute(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}")
             for table in TABLES:
-                rebuild_table(connection, table, partitions[table.name])
+                rebuild_table(connection, table, partitions[table.name], ingested_at)
             connection.commit()
         except duckdb.Error as error:
             connection.rollback()
@@ -49,14 +50,25 @@ def load_duckdb(partitions: Mapping[str, Sequence[Partition]], database: Path) -
             raise
 
 
-def rebuild_table(connection: duckdb.DuckDBPyConnection, table: Table, partitions: Sequence[Partition]) -> None:
+def rebuild_table(
+    connection: duckdb.DuckDBPyConnection, table: Table, partitions: Sequence[Partition], ingested_at: datetime
+) -> None:
     # hive_partitioning would add a load_date column from the folder names, which repeats _load_date.
     connection.execute(
         f"CREATE OR REPLACE TABLE {SCHEMA}.{table.name} AS "
-        "SELECT * FROM read_parquet($files, hive_partitioning = false)",
-        {"files": [partition.file.as_posix() for partition in partitions]},
+        f"SELECT *, $ingested_at::TIMESTAMP AS {INGESTED_AT} FROM read_parquet($files, hive_partitioning = false)",
+        {
+            "files": [partition.file.as_posix() for partition in partitions],
+            # TIMESTAMP has no time zone. dbt reads such a value as UTC, so it must not be local time.
+            "ingested_at": ingested_at.astimezone(UTC).replace(tzinfo=None),
+        },
     )
-    expected_types = {**dict.fromkeys(table.columns, "VARCHAR"), "_load_date": "DATE", "_source_file": "VARCHAR"}
+    expected_types = {
+        **dict.fromkeys(table.columns, "VARCHAR"),
+        "_load_date": "DATE",
+        "_source_file": "VARCHAR",
+        INGESTED_AT: "TIMESTAMP",
+    }
     types = read_types(connection, table)
     if list(types.items()) != list(expected_types.items()):
         raise DuckDBRawError(

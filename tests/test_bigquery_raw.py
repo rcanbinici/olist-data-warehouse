@@ -2,7 +2,7 @@ import io
 import json
 from collections import Counter
 from collections.abc import Callable
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -10,6 +10,7 @@ from unittest.mock import Mock
 import polars as pl
 import pytest
 from google.api_core.exceptions import BadRequest, NotFound
+from load_times import FIRST_LOAD, SECOND_LOAD
 
 from olist_dw import cli
 from olist_dw.bigquery_check import bigquery
@@ -27,6 +28,8 @@ class FakeBigQuery:
     def __init__(self) -> None:
         self.rows: dict[str, list[tuple[date, str]]] = {}
         self.descriptions: dict[str, str | None] = {}
+        self.schemas: dict[str, list[bigquery.SchemaField]] = {}
+        self.ingested_at: dict[str, list[datetime]] = {}
         self.jobs: list[tuple[str, bigquery.LoadJobConfig]] = []
         self.client = Mock(spec=bigquery.Client)
         self.client.project = "my-project"
@@ -38,7 +41,12 @@ class FakeBigQuery:
 
     def get_table(self, table_id: str) -> SimpleNamespace:
         name = table_id.rsplit(".", 1)[1]
-        return SimpleNamespace(table_id=name, description=self.descriptions.get(name), num_bytes=1024**2)
+        return SimpleNamespace(
+            table_id=name,
+            description=self.descriptions.get(name),
+            num_bytes=1024**2,
+            schema=self.schemas.get(name, []),
+        )
 
     def update_table(self, table: SimpleNamespace, fields: list[str]) -> None:
         assert fields == ["description"]
@@ -54,9 +62,13 @@ class FakeBigQuery:
 
     def load(self, data: io.BufferedReader, table_id: str, job_config: bigquery.LoadJobConfig) -> SimpleNamespace:
         name = table_id.removeprefix("my-project.olist_raw.")
-        rows = pl.read_parquet(data.read()).select("_load_date", "_source_file").rows()
-        kept = self.rows.get(name, []) if job_config.write_disposition == "WRITE_APPEND" else []
-        self.rows[name] = [*kept, *rows]
+        frame = pl.read_parquet(data.read())
+        assert frame.columns == [field.name for field in job_config.schema]
+        rows = frame.select("_load_date", "_source_file").rows()
+        append = job_config.write_disposition == "WRITE_APPEND"
+        self.rows[name] = [*(self.rows.get(name, []) if append else []), *rows]
+        self.ingested_at[name] = [*(self.ingested_at.get(name, []) if append else []), *frame["_ingested_at"]]
+        self.schemas[name] = list(job_config.schema)
         self.jobs.append((name, job_config))
         return SimpleNamespace(job_id=f"job-{len(self.jobs)}", output_rows=len(rows), result=lambda: None)
 
@@ -143,7 +155,44 @@ def test_load_job_settings(bronze: Path, fake: FakeBigQuery) -> None:
         *((column, "STRING") for column in SELLERS.columns),
         ("_load_date", "DATE"),
         ("_source_file", "STRING"),
+        ("_ingested_at", "TIMESTAMP"),
     ]
+
+
+def test_every_row_gets_the_instant_of_its_load_run(bronze: Path, fake: FakeBigQuery, clock: Mock) -> None:
+    cli.main(["load-bigquery"])
+
+    assert {instant for table in TABLES for instant in fake.ingested_at[table.name]} == {FIRST_LOAD}
+    clock.assert_called_once()
+
+
+def test_an_appended_partition_gets_its_own_instant(
+    bronze: Path, fake: FakeBigQuery, add_partition: Callable, clock: Mock
+) -> None:
+    cli.main(["load-bigquery"])
+    add_partition(SELLERS, "2018-11-01", ["03"])
+
+    assert cli.main(["load-bigquery"]) == 0
+
+    assert fake.ingested_at["sellers"] == [FIRST_LOAD] * 3 + [SECOND_LOAD]
+    assert list(Path("data").glob(".upload-*")) == []
+
+
+def test_table_without_the_ingestion_time_is_refused_until_rebuild(
+    bronze: Path, fake: FakeBigQuery, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli.main(["load-bigquery"])
+    fake.schemas["orders"] = [field for field in fake.schemas["orders"] if field.name != "_ingested_at"]
+    fake.jobs.clear()
+
+    assert cli.main(["load-bigquery"]) == 1
+    message = capsys.readouterr().err
+    assert "orders: has no column _ingested_at" in message
+    assert "load-bigquery --rebuild" in message
+    assert fake.jobs == []
+
+    assert cli.main(["load-bigquery", "--rebuild"]) == 0
+    assert cli.main(["load-bigquery"]) == 0
 
 
 def test_checksums_are_recorded_as_deterministic_json(bronze: Path, fake: FakeBigQuery) -> None:
@@ -230,7 +279,7 @@ def test_mismatch_is_refused_until_rebuild(
     assert [name for name, _ in fake.jobs] == [table.name for table in TABLES]
     assert {config.write_disposition for _, config in fake.jobs} == {"WRITE_TRUNCATE"}
     assert len(fake.rows["sellers"]) == 3
-    assert list(Path("data").glob(".rebuild-*")) == []
+    assert list(Path("data").glob(".upload-*")) == []
 
     fake.jobs.clear()
     assert cli.main(["load-bigquery"]) == 0
@@ -289,4 +338,4 @@ def test_job_that_loads_another_number_of_rows_fails(
 
     assert "job job-1 loaded 0 rows, but bronze has 1" in capsys.readouterr().err
     fake.client.update_table.assert_not_called()
-    assert list(Path("data").glob(".rebuild-*")) == []
+    assert list(Path("data").glob(".upload-*")) == []

@@ -1,11 +1,13 @@
 import json
 import shutil
-from datetime import date
+from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import Mock
 
 import duckdb
 import polars as pl
 import pytest
+from load_times import FIRST_LOAD, SECOND_LOAD
 
 from olist_dw import cli
 from olist_dw.schemas import SELLERS, TABLES
@@ -50,16 +52,50 @@ def test_columns_are_strings_without_a_second_date_from_the_folder(bronze: Path)
         *((column, "VARCHAR") for column in SELLERS.columns),
         ("_load_date", "DATE"),
         ("_source_file", "VARCHAR"),
+        ("_ingested_at", "TIMESTAMP"),
     ]
 
 
-def test_second_load_gives_the_same_result(bronze: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def read_ingestion_times() -> set[datetime]:
+    """The values are UTC without a time zone; give them one, to compare them with the clock."""
+    return {
+        instant.replace(tzinfo=UTC)
+        for table in TABLES
+        for (instant,) in query(f"SELECT _ingested_at FROM raw.{table.name}")
+    }
+
+
+def test_every_row_gets_the_instant_of_the_load(bronze: Path, clock: Mock) -> None:
     cli.main(["load-duckdb"])
-    first = capsys.readouterr().out, query("SELECT * FROM raw.sellers ORDER BY ALL")
+
+    assert read_ingestion_times() == {FIRST_LOAD}
+    clock.assert_called_once()
+
+
+def test_ingestion_time_is_stored_in_utc(bronze: Path, clock: Mock) -> None:
+    clock.side_effect = [FIRST_LOAD.astimezone(timezone(timedelta(hours=3)))]
+
+    cli.main(["load-duckdb"])
+
+    assert read_ingestion_times() == {FIRST_LOAD}
+
+
+def test_the_clock_gives_utc() -> None:
+    assert cli.utc_now().tzinfo is UTC
+
+
+def test_second_load_changes_only_the_ingestion_time(
+    bronze: Path, clock: Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source_rows = "SELECT * EXCLUDE (_ingested_at) FROM raw.sellers ORDER BY ALL"
+    cli.main(["load-duckdb"])
+    first = capsys.readouterr().out, query(source_rows)
+    assert read_ingestion_times() == {FIRST_LOAD}
 
     assert cli.main(["load-duckdb"]) == 0
 
-    assert (capsys.readouterr().out, query("SELECT * FROM raw.sellers ORDER BY ALL")) == first
+    assert (capsys.readouterr().out, query(source_rows)) == first
+    assert read_ingestion_times() == {SECOND_LOAD}
 
 
 def test_leftover_folder_of_an_interrupted_load_is_ignored(bronze: Path) -> None:

@@ -3,11 +3,12 @@ import os
 from collections.abc import Callable, Iterator
 from datetime import date
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
+from load_times import FIRST_LOAD, SECOND_LOAD
 
-from olist_dw import ingest
+from olist_dw import cli, ingest
 from olist_dw.download import ExpectedFile, file_sha256
 from olist_dw.schemas import SELLERS, TABLES, Table
 
@@ -37,6 +38,14 @@ def source(tmp_path: Path) -> Path:
     for name, data in FILES.items():
         (folder / name).write_bytes(data)
     return folder
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    """Set the clock of the loads: the first run gets FIRST_LOAD and the second SECOND_LOAD. More calls fail."""
+    clock = Mock(side_effect=[FIRST_LOAD, SECOND_LOAD])
+    monkeypatch.setattr(cli, "utc_now", clock)
+    return clock
 
 
 type AddPartition = Callable[..., Path]

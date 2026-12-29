@@ -7,6 +7,7 @@ be gone as soon as they are loaded.
 import json
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
 from pathlib import Path
 
@@ -15,7 +16,7 @@ from google.api_core.exceptions import NotFound
 from google.cloud import bigquery
 
 from olist_dw.bronze import Partition, PartitionKey
-from olist_dw.schemas import TABLES, Table
+from olist_dw.schemas import INGESTED_AT, TABLES, Table
 
 DATASET = "olist_raw"
 
@@ -88,13 +89,19 @@ def find_problems(local: Sequence[Partition], remote: RemoteTable) -> list[str]:
 
 
 def load_bigquery(
-    client: bigquery.Client, partitions: Mapping[str, Sequence[Partition]], temporary_folder: Path, *, rebuild: bool
+    client: bigquery.Client,
+    partitions: Mapping[str, Sequence[Partition]],
+    temporary_folder: Path,
+    ingested_at: datetime,
+    *,
+    rebuild: bool,
 ) -> Iterator[RawLoad]:
     """Load what is missing, or everything with rebuild. All tables are checked before the first load job starts."""
     existing = list_table_names(client)  # Before anything else: it fails if the dataset does not exist.
     remote = {} if rebuild else read_remote_tables(client, existing)
     decisions = {table: decide(partitions[table.name], remote.get(table.name, {}), rebuild=rebuild) for table in TABLES}
-    problems = [f"{table.name}, {problem}" for table, decision in decisions.items() for problem in decision.problems]
+    problems = [] if rebuild else find_tables_without_ingestion_time(client, existing)
+    problems += [f"{table.name}, {problem}" for table, decision in decisions.items() for problem in decision.problems]
     if problems:
         raise BigQueryRawError(
             "\n".join([*problems, "Nothing was loaded. To replace all raw tables: olist-dw load-bigquery --rebuild"])
@@ -104,32 +111,65 @@ def load_bigquery(
         if decision.action is Action.NOTHING:
             yield RawLoad(table.name, tuple(partitions[table.name]), None)
         elif decision.action is Action.REBUILD:
-            yield rebuild_table(client, table, decision.partitions, temporary_folder)
+            yield rebuild_table(client, table, decision.partitions, temporary_folder, ingested_at)
         else:
             for partition in decision.partitions:
-                yield append_partition(client, table, partition)
+                yield append_partition(client, table, partition, temporary_folder, ingested_at)
 
 
-def append_partition(client: bigquery.Client, table: Table, partition: Partition) -> RawLoad:
-    job_id = run_load_job(client, table, partition.file, partition.rows, bigquery.WriteDisposition.WRITE_APPEND)
+def find_tables_without_ingestion_time(client: bigquery.Client, existing: Sequence[str]) -> list[str]:
+    """Describe the raw tables from before the column existed. Their row counts and checksums still match bronze."""
+    return [
+        f"{table.name}: has no column {INGESTED_AT}, because an older version of olist-dw loaded it"
+        for table in TABLES
+        if table.name in existing
+        and INGESTED_AT not in {field.name for field in client.get_table(table_id(client, table.name)).schema}
+    ]
+
+
+def append_partition(
+    client: bigquery.Client, table: Table, partition: Partition, temporary_folder: Path, ingested_at: datetime
+) -> RawLoad:
+    disposition = bigquery.WriteDisposition.WRITE_APPEND
+    job_id = upload(client, table, [partition], temporary_folder, ingested_at, disposition)
     record_checksums(client, table, [partition], keep_recorded=True)
     return RawLoad(table.name, (partition,), job_id)
 
 
 def rebuild_table(
-    client: bigquery.Client, table: Table, partitions: tuple[Partition, ...], temporary_folder: Path
+    client: bigquery.Client,
+    table: Table,
+    partitions: tuple[Partition, ...],
+    temporary_folder: Path,
+    ingested_at: datetime,
 ) -> RawLoad:
     """Replace the table with all its partitions in one load job, so that it is never empty or half loaded."""
-    file = temporary_folder / f".rebuild-{table.name}.parquet"
+    disposition = bigquery.WriteDisposition.WRITE_TRUNCATE
+    job_id = upload(client, table, partitions, temporary_folder, ingested_at, disposition)
+    record_checksums(client, table, partitions, keep_recorded=False)
+    return RawLoad(table.name, partitions, job_id)
+
+
+def upload(
+    client: bigquery.Client,
+    table: Table,
+    partitions: Sequence[Partition],
+    temporary_folder: Path,
+    ingested_at: datetime,
+    write_disposition: str,
+) -> str:
+    """Load the partitions with one job and return its ID.
+
+    The sandbox has no DML to fill in the ingestion time afterwards, so it goes into a temporary copy of the files.
+    """
+    file = temporary_folder / f".upload-{table.name}.parquet"
     rows = sum(partition.rows for partition in partitions)
     try:
         frames = [pl.read_parquet(partition.file, hive_partitioning=False) for partition in partitions]
-        pl.concat(frames).write_parquet(file, compression="zstd")
-        job_id = run_load_job(client, table, file, rows, bigquery.WriteDisposition.WRITE_TRUNCATE)
+        pl.concat(frames).with_columns(pl.lit(ingested_at).alias(INGESTED_AT)).write_parquet(file, compression="zstd")
+        return run_load_job(client, table, file, rows, write_disposition)
     finally:
         file.unlink(missing_ok=True)
-    record_checksums(client, table, partitions, keep_recorded=False)
-    return RawLoad(table.name, partitions, job_id)
 
 
 def run_load_job(client: bigquery.Client, table: Table, file: Path, rows: int, write_disposition: str) -> str:
@@ -140,6 +180,7 @@ def run_load_job(client: bigquery.Client, table: Table, file: Path, rows: int, w
             *(bigquery.SchemaField(column, "STRING") for column in table.columns),
             bigquery.SchemaField("_load_date", "DATE"),
             bigquery.SchemaField("_source_file", "STRING"),
+            bigquery.SchemaField(INGESTED_AT, "TIMESTAMP"),
         ],
         create_disposition=bigquery.CreateDisposition.CREATE_IF_NEEDED,
         write_disposition=write_disposition,

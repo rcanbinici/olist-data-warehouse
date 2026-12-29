@@ -36,6 +36,8 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM", "PTH", "ANN"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# For the helper modules in tests/, in every import mode.
+pythonpath = ["tests"]
 addopts = "--cov=olist_dw --cov-report=term-missing"
 
 [dependency-groups]
