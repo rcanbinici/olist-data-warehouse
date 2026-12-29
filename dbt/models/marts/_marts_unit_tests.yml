@@ -1,0 +1,71 @@
+unit_tests:
+  - name: seller_version_of_an_item
+    description: >-
+      An item gets the version of the seller that was valid at the purchase. No real order is late enough for a second
+      version, so only this test covers it.
+    model: fact_order_items
+    given:
+      - input: ref('stg_order_items')
+        rows:
+          - {order_id: last_second_before, order_item_id: 1, seller_id: s1}
+          - {order_id: first_second, order_item_id: 1, seller_id: s1}
+          - {order_id: later, order_item_id: 1, seller_id: s1}
+      - input: ref('stg_orders')
+        rows:
+          - {order_id: last_second_before, order_purchase_timestamp: '2018-10-24 23:59:59'}
+          - {order_id: first_second, order_purchase_timestamp: '2018-10-25 00:00:00'}
+          - {order_id: later, order_purchase_timestamp: '2018-11-30 12:00:00'}
+      - input: ref('dim_seller')
+        rows:
+          - {seller_key: first, seller_id: s1, valid_from: '1900-01-01 00:00:00', valid_to: '2018-10-25 00:00:00'}
+          - {seller_key: second, seller_id: s1, valid_from: '2018-10-25 00:00:00', valid_to: null}
+    expect:
+      rows:
+        - {order_id: last_second_before, seller_key: first}
+        - {order_id: first_second, seller_key: second}
+        - {order_id: later, seller_key: second}
+
+  - name: seller_versions
+    description: >-
+      The first version is valid from 1900-01-01 and the next one from its load date. valid_to is the valid_from of the
+      next version, and null for the current one.
+    model: dim_seller
+    given:
+      - input: ref('stg_sellers')
+        rows:
+          - {seller_id: moved, seller_city: santos, _load_date: '2018-10-18', _source_file: real.csv}
+          - {seller_id: moved, seller_city: campinas, _load_date: '2018-10-25', _source_file: day2_SYNTHETIC.csv}
+          - {seller_id: stayed, seller_city: santos, _load_date: '2018-10-18', _source_file: real.csv}
+          - {seller_id: stayed, seller_city: santos, _load_date: '2018-10-25', _source_file: day2_SYNTHETIC.csv}
+          - {seller_id: new, seller_city: santos, _load_date: '2018-10-25', _source_file: day2_SYNTHETIC.csv}
+    expect:
+      rows:
+        - seller_id: moved
+          seller_city: santos
+          valid_from: '1900-01-01 00:00:00'
+          valid_to: '2018-10-25 00:00:00'
+          is_current: false
+          first_loaded_on: '2018-10-18'
+          is_synthetic: false
+        - seller_id: moved
+          seller_city: campinas
+          valid_from: '2018-10-25 00:00:00'
+          valid_to: null
+          is_current: true
+          first_loaded_on: '2018-10-25'
+          is_synthetic: true
+        # The second load repeats the location, so the version of the real file stays.
+        - seller_id: stayed
+          seller_city: santos
+          valid_from: '1900-01-01 00:00:00'
+          valid_to: null
+          is_current: true
+          first_loaded_on: '2018-10-18'
+          is_synthetic: false
+        - seller_id: new
+          seller_city: santos
+          valid_from: '1900-01-01 00:00:00'
+          valid_to: null
+          is_current: true
+          first_loaded_on: '2018-10-25'
+          is_synthetic: true

@@ -1,0 +1,16 @@
+unit_tests:
+  - name: latest_review_of_an_order
+    description: The latest answer wins; if two have the same answer time, the higher review_id.
+    model: int_order_latest_reviews
+    given:
+      - input: ref('stg_order_reviews')
+        rows:
+          # The later answer has the lower review_id, so only the time can decide.
+          - {order_id: later_answer, review_id: r2, review_score: 1, review_answer_timestamp: '2018-01-01 10:00:00'}
+          - {order_id: later_answer, review_id: r1, review_score: 5, review_answer_timestamp: '2018-01-01 10:00:01'}
+          - {order_id: same_time, review_id: r3, review_score: 2, review_answer_timestamp: '2018-01-01 10:00:00'}
+          - {order_id: same_time, review_id: r4, review_score: 4, review_answer_timestamp: '2018-01-01 10:00:00'}
+    expect:
+      rows:
+        - {order_id: later_answer, review_id: r1, review_score: 5}
+        - {order_id: same_time, review_id: r4, review_score: 4}
