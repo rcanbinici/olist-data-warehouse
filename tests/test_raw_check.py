@@ -101,6 +101,32 @@ def test_skip_bigquery_needs_no_project(bronze: Path, capsys: pytest.CaptureFixt
     assert output.endswith("OK\n")
 
 
+def test_until_compares_only_the_load_dates_up_to_it(bronze: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    cli.main(["load-duckdb", "--until", "2018-10-18"])
+
+    assert cli.main(["check-raw", "--skip-bigquery", "--until", "2018-10-18"]) == 0
+    assert "2018-10-25" not in capsys.readouterr().out
+
+    assert cli.main(["check-raw", "--skip-bigquery"]) == 1
+    assert "sellers, load date 2018-10-25" in capsys.readouterr().out
+
+
+def test_until_reports_a_database_that_is_past_it(bronze: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    cli.main(["load-duckdb"])
+
+    assert cli.main(["check-raw", "--skip-bigquery", "--until", "2018-10-18"]) == 1
+    assert "sellers, load date 2018-10-25" in capsys.readouterr().out
+
+
+def test_the_database_path_comes_from_the_environment(bronze: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cli.main(["load-duckdb"])
+    monkeypatch.setenv("OLIST_DUCKDB_PATH", "data/other.duckdb")
+    assert cli.main(["check-raw", "--skip-bigquery"]) == 1  # The other database does not exist yet.
+
+    cli.main(["load-duckdb"])
+    assert cli.main(["check-raw", "--skip-bigquery"]) == 0
+
+
 def test_missing_database_points_to_the_load(bronze: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["check-raw", "--skip-bigquery"]) == 1
 

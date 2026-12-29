@@ -98,6 +98,37 @@ def test_second_load_changes_only_the_ingestion_time(
     assert read_ingestion_times() == {SECOND_LOAD}
 
 
+def test_until_leaves_out_later_load_dates(bronze: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["load-duckdb", "--until", "2018-10-24"]) == 0
+
+    assert "sellers: 1 rows (2018-10-18)" in capsys.readouterr().out.splitlines()
+    assert query("SELECT DISTINCT _load_date FROM raw.sellers") == [(date(2018, 10, 18),)]
+
+
+def test_until_includes_its_own_date(bronze: Path) -> None:
+    cli.main(["load-duckdb", "--until", "2018-10-18"])
+    assert query("SELECT count(*) FROM raw.sellers") == [(1,)]
+
+    cli.main(["load-duckdb", "--until", "2018-10-25"])
+    assert query("SELECT count(*) FROM raw.sellers") == [(3,)]
+
+
+def test_until_before_the_first_load_date_fails(bronze: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["load-duckdb", "--until", "2018-10-17"]) == 1
+
+    assert "data/bronze/orders: has no load date up to 2018-10-17" in capsys.readouterr().err
+    assert not DATABASE.exists()
+
+
+def test_the_database_path_comes_from_the_environment(bronze: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OLIST_DUCKDB_PATH", "data/other/copy.duckdb")
+
+    assert cli.main(["load-duckdb"]) == 0
+
+    assert Path("data/other/copy.duckdb").exists()
+    assert not DATABASE.exists()
+
+
 def test_leftover_folder_of_an_interrupted_load_is_ignored(bronze: Path) -> None:
     shutil.copytree(SELLERS_DAY1, bronze / "sellers/.load-2018-10-18/new")
 

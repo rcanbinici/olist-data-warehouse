@@ -236,6 +236,32 @@ def test_only_the_missing_partition_is_appended(bronze: Path, fake: FakeBigQuery
     assert json.loads(fake.descriptions["sellers"]).keys() == {"2018-10-18", "2018-10-25"}
 
 
+def test_until_loads_the_later_partition_only_when_its_date_comes(bronze: Path, fake: FakeBigQuery) -> None:
+    assert cli.main(["load-bigquery", "--until", "2018-10-18"]) == 0
+    assert len(fake.jobs) == len(TABLES)
+    assert len(fake.rows["sellers"]) == 1
+    fake.jobs.clear()
+
+    assert cli.main(["load-bigquery", "--until", "2018-10-25"]) == 0
+    assert [name for name, _ in fake.jobs] == ["sellers"]
+    assert len(fake.rows["sellers"]) == 3
+
+
+def test_until_before_a_loaded_date_is_refused(
+    bronze: Path, fake: FakeBigQuery, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli.main(["load-bigquery"])
+    del fake.rows["orders"]  # Missing, but not loaded either: a refusal stops the whole run.
+    fake.jobs.clear()
+
+    assert cli.main(["load-bigquery", "--until", "2018-10-18"]) == 1
+
+    message = capsys.readouterr().err
+    assert "already has load dates after 2018-10-18: 2018-10-25" in message
+    assert "Nothing was loaded" in message
+    assert fake.jobs == []
+
+
 def lose_checksum(fake: FakeBigQuery, _add_partition: Callable) -> None:
     fake.descriptions["sellers"] = None
 

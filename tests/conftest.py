@@ -20,7 +20,14 @@ def isolated_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Ite
     """Run every test in an empty folder, without the developer's settings and .env file."""
     monkeypatch.chdir(tmp_path)
     with patch.dict(os.environ):
-        for name in ("BQ_PROJECT", "BQ_LOCATION", "KAGGLE_API_TOKEN", "KAGGLE_USERNAME", "KAGGLE_KEY"):
+        for name in (
+            "BQ_PROJECT",
+            "BQ_LOCATION",
+            "KAGGLE_API_TOKEN",
+            "KAGGLE_USERNAME",
+            "KAGGLE_KEY",
+            "OLIST_DUCKDB_PATH",
+        ):
             os.environ.pop(name, None)
         yield
 
