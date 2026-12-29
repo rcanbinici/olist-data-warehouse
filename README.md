@@ -5,10 +5,12 @@ schema and a public dashboard. It is designed to run locally on DuckDB and in th
 
 **Status:** in progress. The verified download, the bronze layer, the raw tables, the dbt models and the
 [data-quality checks](docs/data-quality.md) work in DuckDB and BigQuery, and [Airflow](#airflow) runs all of it. The
-dashboard is planned: see the [plan](docs/PLAN.md), the [architecture](docs/architecture.md) and the decisions on
+[dashboard](#dashboard) is rendered locally; publishing it is planned. See the [plan](docs/PLAN.md), the
+[architecture](docs/architecture.md) and the decisions on
 [technology](docs/adr/0001-tech-stack.md), the [bronze layer](docs/adr/0002-bronze-layer.md), the
 [raw tables](docs/adr/0003-raw-tables.md), the [dbt models](docs/adr/0004-dbt-models.md),
-[data quality](docs/adr/0005-data-quality.md) and [orchestration](docs/adr/0006-orchestration.md).
+[data quality](docs/adr/0005-data-quality.md), [orchestration](docs/adr/0006-orchestration.md) and
+[serving](docs/adr/0007-serving.md).
 
 ## Quickstart
 
@@ -152,8 +154,9 @@ uv run dbt build
 - Running the sequence again adds no rows to the snapshot. Later, `uv run dbt build` alone is enough.
 - After another `load-duckdb`, run `uv run dbt build`. The snapshot sees the same load dates and adds nothing.
 - The build shows 18 warnings. They are the [known problems](docs/data-quality.md) of the source data; a new one fails.
-- To work on another database file, for example a copy, set `OLIST_DUCKDB_PATH` to its path. dbt, `load-duckdb` and
-  `check-raw` all use it. It can be exported or set in `.env`; an exported value wins over the file.
+- To work on another database file, for example a copy, set `OLIST_DUCKDB_PATH` to its path. dbt, `load-duckdb`,
+  `check-raw` and `export-reporting` all use it. It can be exported or set in `.env`; an exported value wins over the
+  file.
 
 ### Build on BigQuery (optional)
 
@@ -166,7 +169,7 @@ uv run dbt build --target bigquery
 ```
 
 - There is no snapshot on BigQuery, because the sandbox does not allow `MERGE`. `dim_seller` has the same seller history
-  in both databases.
+  in both databases. The reporting layer is also on DuckDB only.
 - dbt never creates a dataset: if one is missing, the build fails.
 - A query that would read more than 1 GiB fails, to protect the monthly query quota of the sandbox.
 - Staging and intermediate models are views and take no storage. Every build writes the marts again, about 47 MiB, and
@@ -211,10 +214,45 @@ uv run dbt source freshness                    # how old the raw tables are
 | Dimensions | `dim_customer`, `dim_product`, `dim_seller` (type 2: one row per seller version), `dim_date` |
 | Facts | `fact_orders` (one row per order), `fact_order_items` (one row per item) |
 | Data quality | `dq_findings` (one row per check), in the marts |
+| Reporting | `rpt_*`, the metrics of the [dashboard](#dashboard), on DuckDB only |
 | Snapshot | `snap_sellers`, on DuckDB only |
 
 Every model has a description in the YAML file of its folder. The [architecture](docs/architecture.md) shows how the
 tables relate.
+
+## Dashboard
+
+A static page answers five questions: how revenue develops, where orders arrive on time, which sellers bring the most
+revenue, what customers buy and whether they come back. It is built with [Quarto](https://quarto.org/) from the
+CSV files that `export-reporting` writes from DuckDB.
+
+Install [Quarto 1.11.10](https://github.com/quarto-dev/quarto-cli/releases/tag/v1.11.10) and open a new terminal, so
+that `quarto --version` works. The warehouse has to be built once as described in [Build on DuckDB](#build-on-duckdb).
+Then:
+
+```bash
+export DBT_PROJECT_DIR=dbt DBT_PROFILES_DIR=dbt PYTHONUTF8=1
+uv run dbt build
+uv run olist-dw export-reporting
+uv run --group dashboard quarto render dashboard
+uv run dbt docs generate --static
+mkdir -p dashboard/_site/dbt-docs
+cp dbt/target/static_index.html dashboard/_site/dbt-docs/index.html
+```
+
+Open `dashboard/_site/index.html` in a browser. It needs no server and no network, and it links to the dbt docs.
+
+- **The metrics are dbt models.** They are in `dbt/models/reporting`, with descriptions and tests. They cover the orders
+  from January 2017 to August 2018; the variables `reporting_start` and `reporting_end` in `dbt/dbt_project.yml` set the
+  window.
+- **Committed:** the CSV files in `dashboard/data/`, which `export-reporting` writes. They hold aggregates only, and the
+  same data gives the same bytes. The page reads nothing else, so `uv run --group dashboard quarto render dashboard`
+  works on a fresh clone without the other steps. Commit them together with a change of the models.
+- **Not committed:** `dashboard/_site/`, about 12 MB. It is not published yet; that is part of M8 in the
+  [plan](docs/PLAN.md).
+- A new render with Quarto 1.11.10 left the copied dbt docs in `_site/`. After a change of the models, generate and copy
+  them again.
+- `uv run --group dashboard` installs the packages for rendering. They are not part of `uv sync`.
 
 ## Airflow
 
@@ -253,8 +291,9 @@ docker compose exec airflow-scheduler airflow backfill create --dag-id olist_pip
 - For the same reason, start no manual run while a backfill is going on. Airflow counts the two kinds separately, so it
   does not make one wait for the other.
 - The DAG is not paused, but it starts nothing by itself: its schedule ended with the second load date.
-- The first run sees only the data of 2018-10-18, as on that day. One run takes about 11 minutes, because DuckDB
-  allows one writer and the 72 dbt commands run one after the other.
+- The first run sees only the data of 2018-10-18, as on that day. A run took about 11 minutes, because
+  DuckDB allows one writer and the dbt tasks run one after the other. That was measured before the reporting layer; now
+  there are 87 dbt tasks, 14 more than then.
 - The logical date of a run is its load date. A date without a source file skips the ingest and uses what is there.
 - **Run the latest load date again** by clearing its run in Airflow, or with this command. It gives the same warehouse.
 

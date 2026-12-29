@@ -43,16 +43,18 @@ Target: M1–M8 by mid-January 2027.
 - Done when: a full run is green, and a failed task is retried and reported.
 
 ## M7 — Serving
-- [ ] An Evidence dashboard answering five business questions: revenue trend, delivery performance by state,
+- [x] A reporting layer in dbt, on DuckDB only, and `olist-dw export-reporting`, which writes it to committed CSV files
+- [x] A Quarto dashboard answering five business questions: revenue trend, delivery performance by state,
   seller ranking, category mix, repeat-customer rate
-- [ ] Published as a static site on GitHub Pages, with the dbt docs site next to it
-- Done when: the public dashboard opens without any login or running database.
+- [x] Rendered locally as a static site, with the dbt docs as one static page next to it
+- Done when: the dashboard and the dbt docs open from disk without a server or a running database.
 
 ## M8 — CI and showcase
 - [ ] `dbt build` on a small synthetic sample for every pull request
+- [ ] The dashboard and the dbt docs published on GitHub Pages, after a check that they contain no local paths
 - [ ] README with diagrams, results and a quickstart checked on a fresh clone
 - [ ] The repository is public
-- Done when: a fresh clone follows the README to a green build.
+- Done when: a fresh clone follows the README to a green build, and the public dashboard opens without any login.
 
 ## Optional — with a billing-enabled Google Cloud project
 - [ ] A Cloud Storage bucket in Terraform, with loads through it

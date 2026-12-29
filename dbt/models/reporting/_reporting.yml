@@ -1,0 +1,167 @@
+models:
+  - name: rpt_kpis
+    description: >-
+      One row with the headline numbers of the dashboard. Like every reporting model, it counts valid orders only: not
+      canceled or unavailable, and purchased between reporting_start and reporting_end in dbt_project.yml.
+    columns:
+      - name: window_start
+        description: The first purchase day that counts.
+        data_tests: [unique, not_null]
+      - name: window_end
+        description: The last purchase day that counts.
+        data_tests: [not_null]
+      - name: valid_orders
+        description: The number of valid orders.
+        data_tests: [not_null]
+      - name: gmv
+        description: Gross merchandise value in reais, the items plus the freight of the valid orders.
+        data_tests: [not_null]
+      - name: on_time_rate
+        description: >-
+          The share of delivered orders that arrived on or before the estimated day. Delivered means the status
+          delivered and a delivery date.
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0, max_value: 1}
+      - name: median_delivery_days
+        description: The median of the calendar days from the purchase to the delivery, over the delivered orders.
+        data_tests: [not_null]
+      - name: customers
+        description: The number of people (customer_unique_id) with at least one valid order.
+        data_tests: [not_null]
+      - name: repeat_customer_rate
+        description: The share of these customers with two or more valid orders.
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0, max_value: 1}
+
+  - name: rpt_gmv_monthly
+    description: One row per month of the reporting window.
+    columns:
+      - name: purchase_month
+        description: The first day of the month in which the orders were placed.
+        data_tests: [unique, not_null]
+      - name: valid_orders
+        description: The number of valid orders.
+        data_tests: [not_null]
+      - name: gmv
+        description: The items plus the freight of the valid orders, in reais.
+        data_tests: [not_null]
+
+  - name: rpt_delivery_by_state
+    description: >-
+      One row per customer state, over the delivered valid orders. The state is that of the latest address of the
+      customer; only 39 customers ever had two states.
+    columns:
+      - name: customer_state
+        description: The two-letter code of the Brazilian state.
+        data_tests: [unique, not_null]
+      - name: delivered_orders
+        description: The number of valid orders with the status delivered and a delivery date.
+        data_tests: [not_null]
+      - name: on_time_rate
+        description: The share of delivered orders that arrived on or before the estimated day.
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0, max_value: 1}
+      - name: median_delivery_days
+        description: The median of the calendar days from the purchase to the delivery.
+        data_tests: [not_null]
+      - name: median_estimated_days
+        description: >-
+          The median of the calendar days from the purchase to the estimated delivery. A long estimate makes a slow
+          delivery count as on time.
+        data_tests: [not_null]
+
+  - name: rpt_seller_ranking
+    description: >-
+      The 20 sellers with the highest merchandise revenue among those with at least 30 valid orders. One row per
+      seller_id, with all versions of the seller together.
+    columns:
+      - name: seller_rank
+        description: 1 is the highest revenue. The lower seller_id comes first if two are equal.
+        data_tests: [unique, not_null]
+      - name: seller_id
+        description: The ID of the seller in the source.
+        data_tests: [unique, not_null]
+      - name: seller_short_id
+        description: The first 8 characters of seller_id, for display.
+        data_tests: [unique, not_null]
+      - name: seller_city
+        description: The city of the current version of the seller.
+        data_tests: [not_null]
+      - name: seller_state
+        description: The state of the current version of the seller.
+        data_tests: [not_null]
+      - name: is_synthetic
+        description: >-
+          True if the current version, and so the city and the state, comes from the synthetic day-2 file. The orders
+          and the revenue are always real.
+        data_tests: [not_null]
+      - name: valid_orders
+        description: The number of valid orders with at least one item of the seller.
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 30}
+      - name: items
+        description: The number of items sold in these orders.
+        data_tests: [not_null]
+      - name: revenue
+        description: The sum of the item prices in reais, without the freight.
+        data_tests: [not_null]
+      - name: average_review_score
+        description: >-
+          The average of latest_review_score, from 1 to 5. Every order counts once, however many items it has; orders
+          without a review are left out.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 1, max_value: 5}
+      - name: on_time_rate
+        description: >-
+          The share of the delivered orders of the seller that arrived on or before the estimated day. Every order
+          counts once.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0, max_value: 1}
+
+  - name: rpt_category_mix
+    description: >-
+      The merchandise revenue of the valid orders by product category: the 10 categories with the highest revenue, one
+      row for all others and one for the products without a category.
+    columns:
+      - name: category
+        description: The English name of the category, "other" or "(no category)".
+        data_tests: [unique, not_null]
+      - name: revenue
+        description: The sum of the item prices in reais, without the freight.
+        data_tests: [not_null]
+      - name: revenue_share
+        description: The share of the revenue of all categories. The shares sum to 1.
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0, max_value: 1}
+
+  - name: rpt_repeat_customers
+    description: One row per number of valid orders that a customer placed, with 4 and more in one row.
+    columns:
+      - name: order_bucket
+        description: The number of valid orders per customer, as text because of "4+".
+        data_tests:
+          - unique
+          - not_null
+          - accepted_values:
+              arguments: {values: ['1', '2', '3', '4+']}
+      - name: customers
+        description: The number of people (customer_unique_id) in the bucket.
+        data_tests: [not_null]
+      - name: customer_share
+        description: The share of all customers with a valid order. The shares sum to 1.
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0, max_value: 1}

@@ -1,0 +1,380 @@
+---
+title: "Olist: five business questions"
+lang: en
+format:
+  dashboard:
+    theme: cosmo
+    scrolling: true
+execute:
+  echo: false
+# Show only the last expression of a cell. By default every expression that returns a figure would show it.
+ipynb-shell-interactivity: last_expr
+---
+
+<!-- The level-2 headings are the rows of the page. Quarto does not show their text. -->
+
+```{python}
+# Reads only the CSV files in data/, never the warehouse. The metrics are defined in dbt/models/reporting.
+from pathlib import Path
+
+import plotly.express as px
+import polars as pl
+from IPython.display import Markdown
+from plotly.graph_objects import Figure
+
+DATA = Path("data")
+BLUE, ORANGE, GRAY = "#257de0", "#f47230", "#a3a3a3"
+INK, MUTED, GRID = "#191919", "#666666", "#e6e6e6"
+
+
+def read(table: str) -> pl.DataFrame:
+    return pl.read_csv(DATA / f"{table}.csv", try_parse_dates=True)
+
+
+def percent(share: float, decimals: int = 1) -> str:
+    return f"{share:.{decimals}%}"
+
+
+def styled(figure: Figure, height: int) -> Figure:
+    """One look for all charts: a white surface, thin grid lines and no zooming by accident."""
+    figure.update_layout(
+        template="plotly_white",
+        height=height,
+        margin={"l": 10, "r": 10, "t": 30, "b": 10},
+        font={"family": "system-ui, sans-serif", "size": 13, "color": INK},
+        legend={"title": None, "orientation": "h", "y": 1.02, "yanchor": "bottom", "x": 0},
+        dragmode=False,
+    )
+    figure.update_xaxes(gridcolor=GRID, zeroline=False, tickfont_color=MUTED)
+    figure.update_yaxes(gridcolor=GRID, zeroline=False, tickfont_color=MUTED)
+    return figure
+
+
+def table(rows: pl.DataFrame, text_columns: int) -> Markdown:
+    """A Markdown table. The first columns are text and the others are numbers, aligned to the right."""
+    align = [":--"] * text_columns + ["--:"] * (rows.width - text_columns)
+    lines = [rows.columns, align, *rows.rows()]
+    return Markdown("\n".join(f"| {' | '.join(str(cell) for cell in line)} |" for line in lines))
+
+
+kpis = read("rpt_kpis").row(0, named=True)
+window = f"{kpis['window_start']:%B %Y} to {kpis['window_end']:%B %Y}"
+```
+
+## Headline numbers
+
+```{python}
+#| content: valuebox
+#| title: "GMV (items and freight)"
+dict(value=f"R$ {kpis['gmv'] / 1e6:.1f}M", icon="cash-stack", color="light")
+```
+
+```{python}
+#| content: valuebox
+#| title: "Valid orders"
+dict(value=f"{kpis['valid_orders']:,}", icon="cart-check", color="light")
+```
+
+```{python}
+#| content: valuebox
+#| title: "Delivered on time"
+dict(value=percent(kpis["on_time_rate"]), icon="truck", color="light")
+```
+
+```{python}
+#| content: valuebox
+#| title: "Repeat customers"
+dict(value=percent(kpis["repeat_customer_rate"]), icon="arrow-repeat", color="light")
+```
+
+## Revenue
+
+```{python}
+months = read("rpt_gmv_monthly")
+best = months.sort("gmv", descending=True).row(0, named=True)
+```
+
+::: {.card title="Revenue: how does it develop?" fill="false"}
+The best month was `{python} f"{best['purchase_month']:%B %Y}"` with
+R\$ `{python} f"{best['gmv'] / 1e6:.2f}"`M from `{python} f"{best['valid_orders']:,}"` orders. Revenue follows the
+number of orders. Window: `{python} window`.
+:::
+
+## Revenue charts
+
+```{python}
+#| title: "GMV per month, in million R$"
+figure = px.line(
+    months.with_columns(pl.col("gmv") / 1e6),
+    x="purchase_month",
+    y="gmv",
+    labels={"purchase_month": "Month", "gmv": "GMV (million R$)"},
+    custom_data=["valid_orders"],
+)
+figure.update_traces(
+    mode="lines+markers",
+    line={"color": BLUE, "width": 2},
+    marker={"size": 8},
+    hovertemplate="%{x|%B %Y}<br>GMV: R$ %{y:.2f}M<br>Valid orders: %{customdata[0]:,}<extra></extra>",
+)
+styled(figure, 300).update_yaxes(rangemode="tozero").update_xaxes(title=None)
+```
+
+```{python}
+#| title: "Valid orders per month"
+figure = px.line(
+    months,
+    x="purchase_month",
+    y="valid_orders",
+    labels={"purchase_month": "Month", "valid_orders": "Valid orders"},
+)
+figure.update_traces(
+    mode="lines+markers",
+    line={"color": BLUE, "width": 2},
+    marker={"size": 8},
+    hovertemplate="%{x|%B %Y}<br>Valid orders: %{y:,}<extra></extra>",
+)
+styled(figure, 300).update_yaxes(rangemode="tozero").update_xaxes(title=None)
+```
+
+## Delivery
+
+```{python}
+states = read("rpt_delivery_by_state").sort("on_time_rate", descending=True)
+# The two ends of the on-time ranking. Both have long deliveries; the estimate makes the difference.
+PROMISED_LONG, LATE, OTHER = "Slow, but on time: long estimates", "Slow and late", "Other states"
+best_states, worst_states = states.head(4), states.tail(5)
+states = states.with_columns(
+    pl.when(pl.col("customer_state").is_in(best_states["customer_state"].to_list()))
+    .then(pl.lit(PROMISED_LONG))
+    .when(pl.col("customer_state").is_in(worst_states["customer_state"].to_list()))
+    .then(pl.lit(LATE))
+    .otherwise(pl.lit(OTHER))
+    .alias("group")
+)
+
+
+def names(rows: pl.DataFrame) -> str:
+    *first, last = rows["customer_state"]
+    return f"{', '.join(first)} and {last}"
+
+
+def span(rows: pl.DataFrame, column: str) -> str:
+    return f"{rows[column].min():.0f} to {rows[column].max():.0f}"
+```
+
+::: {.card title="Delivery: where do orders arrive on time?" fill="false"}
+On time means on or before the estimated day, so the rate also measures the estimate. `{python} names(best_states)` have
+the highest on-time rates of all states, but not because they are fast: half of their orders take
+`{python} span(best_states, "median_delivery_days")` days or more, and the customers were told
+`{python} span(best_states, "median_estimated_days")`. `{python} names(worst_states)` are slow **and** late: their
+median delivery takes `{python} span(worst_states, "median_delivery_days")` days, against an estimate of only
+`{python} span(worst_states, "median_estimated_days")`.
+:::
+
+## Delivery chart
+
+```{python}
+#| title: "On-time rate and median delivery days per state; the size is the number of delivered orders"
+figure = px.scatter(
+    states.with_columns(
+        # Only the states that the text is about, and the largest one, have a label. The others have a tooltip.
+        pl.when((pl.col("group") != OTHER) | (pl.col("delivered_orders") == pl.col("delivered_orders").max()))
+        .then(pl.col("customer_state"))
+        .otherwise(pl.lit(""))
+        .alias("label")
+    ),
+    x="median_delivery_days",
+    y="on_time_rate",
+    size="delivered_orders",
+    size_max=45,
+    color="group",
+    color_discrete_map={PROMISED_LONG: BLUE, LATE: ORANGE, OTHER: GRAY},
+    category_orders={"group": [PROMISED_LONG, LATE, OTHER]},
+    text="label",
+    custom_data=["customer_state", "delivered_orders", "median_estimated_days"],
+    labels={"median_delivery_days": "Median delivery days", "on_time_rate": "On-time rate"},
+)
+figure.update_traces(
+    marker={"sizemin": 5, "opacity": 0.85, "line": {"color": "white", "width": 2}},
+    textposition="middle right",
+    textfont_color=INK,
+    hovertemplate=(
+        "<b>%{customdata[0]}</b><br>On time: %{y:.1%}<br>Median delivery: %{x:.0f} days<br>"
+        "Median estimate: %{customdata[2]:.0f} days<br>Delivered orders: %{customdata[1]:,}<extra></extra>"
+    ),
+)
+# A fixed width per entry: Plotly can measure the texts as 0 x 0 while Quarto hides the page, and the entries overlap.
+styled(figure, 460).update_layout(legend_entrywidth=220).update_yaxes(tickformat=".0%")
+```
+
+## Delivery table
+
+```{python}
+#| title: "All states, by on-time rate"
+table(
+    states.select(
+        pl.col("customer_state").alias("State"),
+        pl.col("on_time_rate").map_elements(percent, return_dtype=pl.String).alias("On time"),
+        pl.col("median_delivery_days").cast(pl.Int64).alias("Median delivery days"),
+        pl.col("median_estimated_days").cast(pl.Int64).alias("Median estimated days"),
+        pl.col("delivered_orders").map_elements("{:,}".format, return_dtype=pl.String).alias("Delivered orders"),
+    ),
+    text_columns=1,
+)
+```
+
+## Sellers
+
+```{python}
+sellers = read("rpt_seller_ranking")
+```
+
+::: {.card title="Sellers: who brings the most revenue?" fill="false"}
+The top `{python} str(sellers.height)` by merchandise revenue (item prices without freight) among the sellers with at
+least 30 valid orders. Review score and on-time rate count every order once. **Synthetic location** marks the
+`{python} str(sellers["is_synthetic"].sum())` sellers whose current city and state come from the synthetic day-2 file;
+their orders and revenue are real.
+:::
+
+## Sellers table
+
+```{python}
+#| title: "Top 20 sellers"
+table(
+    sellers.select(
+        pl.col("seller_rank").alias("Rank"),
+        pl.format("`{}`", "seller_short_id").alias("Seller"),
+        pl.format(
+            "{}, {}{}",
+            "seller_city",
+            "seller_state",
+            pl.when("is_synthetic").then(pl.lit(" (**synthetic location**)")).otherwise(pl.lit("")),
+        ).alias("Location"),
+        pl.col("revenue").map_elements("{:,.0f}".format, return_dtype=pl.String).alias("Revenue (R\\$)"),
+        pl.col("valid_orders").map_elements("{:,}".format, return_dtype=pl.String).alias("Orders"),
+        pl.col("items").map_elements("{:,}".format, return_dtype=pl.String).alias("Items"),
+        pl.col("average_review_score").map_elements("{:.2f}".format, return_dtype=pl.String).alias("Review score"),
+        pl.col("on_time_rate").map_elements(percent, return_dtype=pl.String).alias("On time"),
+    ),
+    text_columns=3,
+)
+```
+
+## Categories
+
+```{python}
+REST = ["other", "(no category)"]
+categories = read("rpt_category_mix").with_columns(pl.col("category").is_in(REST).alias("is_rest"))
+top = categories.filter(~pl.col("is_rest")).sort("revenue", descending=True)
+rest = categories.filter("is_rest").sort("revenue", descending=True)
+```
+
+::: {.card title="Categories: what do customers buy?" fill="false"}
+The largest category, `{python} top["category"][0]`, brings only `{python} percent(top["revenue_share"][0])` of the
+merchandise revenue, and the ten largest together `{python} percent(top["revenue_share"].sum())`. The rest is spread
+over many small categories.
+:::
+
+## Categories chart
+
+```{python}
+#| title: "Share of merchandise revenue"
+# The share is part of the name on the axis, and the margins are fixed. Labels at the bars and automatic margins need the
+# size of the texts, which Plotly can measure as 0 x 0 while Quarto hides the page.
+bars = pl.concat([top, rest]).with_columns(
+    pl.format("{} · {}", "category", pl.col("revenue_share").map_elements(percent, return_dtype=pl.String)).alias("name")
+)
+figure = px.bar(
+    bars,
+    x="revenue_share",
+    y="name",
+    orientation="h",
+    color="is_rest",
+    color_discrete_map={False: BLUE, True: GRAY},
+    custom_data=["revenue"],
+)
+figure.update_traces(hovertemplate="<b>%{y}</b><br>Revenue: R$ %{customdata[0]:,.0f}<extra></extra>")
+styled(figure, 460).update_layout(showlegend=False, bargap=0.4, barcornerradius=4, margin={"l": 230, "b": 40})
+# The bars start at the top, in the order of the table: the ten categories, then the two collective rows.
+figure.update_yaxes(title=None, categoryorder="array", categoryarray=bars["name"].to_list(), autorange="reversed")
+figure.update_yaxes(automargin=False, tickfont_color=INK)
+figure.update_xaxes(title=None, automargin=False, tickformat=".0%")
+```
+
+## Customers
+
+```{python}
+buckets = read("rpt_repeat_customers")
+```
+
+::: {.card title="Customers: do they come back?" fill="false"}
+Rarely: `{python} percent(kpis["repeat_customer_rate"])` of the `{python} f"{kpis['customers']:,}"` customers placed two
+or more valid orders between `{python} f"{kpis['window_start']:%B %Y}"` and
+`{python} f"{kpis['window_end']:%B %Y}"`. A customer who came back after that counts as a one-time customer here.
+:::
+
+## Customers table
+
+```{python}
+#| title: "Customers by number of valid orders"
+table(
+    buckets.select(
+        pl.col("order_bucket").alias("Valid orders"),
+        pl.col("customers").map_elements("{:,}".format, return_dtype=pl.String).alias("Customers"),
+        pl.col("customer_share")
+        .map_elements(lambda share: percent(share, 2), return_dtype=pl.String)
+        .alias("Share"),
+    ),
+    text_columns=1,
+)
+```
+
+## Data notes
+
+```{python}
+findings = read("dq_findings")
+```
+
+::: {.card title="Data notes" fill="false"}
+**Window.** Orders purchased from `{python} str(kpis["window_start"])` to `{python} str(kpis["window_end"])`. The months
+at the edges of the dataset (2016, September and October 2018) have between 1 and 324 orders each and are left out,
+because they would look like a collapse of the business.
+
+**Definitions**
+
+- **Valid orders:** all orders except canceled and unavailable ones. Everything here counts only these.
+- **GMV:** the item prices plus the freight. Merchandise revenue, for sellers and categories, is without the freight.
+- **Delivered orders:** orders with the status delivered and a delivery date.
+- **On time:** delivered on or before the estimated day.
+- **Delivery days:** calendar days from the purchase to the delivery.
+- **Customer:** a person (`customer_unique_id`), with the state of the latest address.
+
+**Synthetic data.** The dataset is a single snapshot, so changes over time come from a second sellers file that was
+generated for this project (day 2). It moves some sellers to another city and adds invented ones. It is not Olist data.
+Here it affects only the locations marked in the seller ranking.
+
+**Source.** [Brazilian E-Commerce Public Dataset by Olist](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce),
+[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). The figures here are aggregates of it.
+
+**Models.** The [dbt documentation](dbt-docs/index.html) describes every model, column and test.
+:::
+
+## Known data problems
+
+::: {.card title="Known data problems" fill="false"}
+The source data has `{python} str(findings.height)` known problems. The rows stay in the models, and a test fails when
+there are more of them than before.
+[Data quality](https://github.com/rcanbinici/olist-data-warehouse/blob/main/docs/data-quality.md) explains each check.
+
+```{python}
+table(
+    findings.sort("finding_count", descending=True).select(
+        pl.col("description").alias("Problem"),
+        pl.col("status").alias("Status"),
+        pl.col("finding_count").map_elements("{:,}".format, return_dtype=pl.String).alias("Rows"),
+    ),
+    text_columns=2,
+)
+```
+:::

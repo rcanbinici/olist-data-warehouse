@@ -1,0 +1,65 @@
+unit_tests:
+  - name: orders_in_the_reporting_window
+    description: >-
+      Canceled and unavailable orders and orders outside the window are left out. The first and the last day belong to
+      the window.
+    model: rpt_gmv_monthly
+    overrides:
+      vars: {reporting_start: '2017-01-01', reporting_end: '2018-08-31'}
+    given:
+      - input: ref('fact_orders')
+        rows:
+          - {order_status: delivered, purchase_date_key: '2016-12-31', items_total: 1000, freight_total: 0}
+          - {order_status: delivered, purchase_date_key: '2017-01-01', items_total: 10, freight_total: 1.5}
+          - {order_status: shipped, purchase_date_key: '2017-01-31', items_total: 20, freight_total: 2}
+          - {order_status: canceled, purchase_date_key: '2017-01-15', items_total: 1000, freight_total: 0}
+          - {order_status: unavailable, purchase_date_key: '2017-01-15', items_total: 1000, freight_total: 0}
+          - {order_status: delivered, purchase_date_key: '2018-08-31', items_total: 30, freight_total: 3}
+          - {order_status: delivered, purchase_date_key: '2018-09-01', items_total: 1000, freight_total: 0}
+    expect:
+      rows:
+        - {purchase_month: '2017-01-01', valid_orders: 2, gmv: 33.5}
+        - {purchase_month: '2018-08-01', valid_orders: 1, gmv: 33}
+
+  - name: seller_with_two_versions
+    description: >-
+      The versions of a seller are one row, with the location of the current version. An order with two items counts
+      once in the averages, and an order that was not delivered does not count in the on-time rate.
+    model: rpt_seller_ranking
+    given:
+      - input: ref('fact_order_items')
+        format: sql
+        rows: |
+          select 'order_' || n as order_id, 'first' as seller_key, 10.00 as price from range(29) as numbers (n)
+          union all select 'order_late', 'second', 10.00
+          union all select 'order_late', 'second', 10.00
+          union all select 'order_shipped', 'second', 10.00
+      - input: ref('fact_orders')
+        format: sql
+        rows: |
+          select
+              'order_' || n as order_id, 'delivered' as order_status, date '2018-01-01' as purchase_date_key,
+              date '2018-01-05' as delivered_date_key, date '2018-01-05' as estimated_delivery_date_key,
+              5 as latest_review_score
+          from range(29) as numbers (n)
+          union all select 'order_late', 'delivered', date '2018-01-01', date '2018-01-06', date '2018-01-05', 1
+          union all select 'order_shipped', 'shipped', date '2018-01-01', null, date '2018-01-05', null
+      - input: ref('dim_seller')
+        rows:
+          - seller_key: first
+            seller_id: s1
+            seller_city: santos
+            valid_to: '2018-10-25 00:00:00'
+            is_synthetic: false
+          - {seller_key: second, seller_id: s1, seller_city: campinas, valid_to: null, is_synthetic: true}
+    expect:
+      rows:
+        - seller_rank: 1
+          seller_id: s1
+          seller_city: campinas
+          is_synthetic: true
+          valid_orders: 31
+          items: 32
+          revenue: 320
+          average_review_score: 4.866666666666666
+          on_time_rate: 0.9666666666666667
