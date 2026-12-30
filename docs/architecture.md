@@ -5,31 +5,7 @@
 Everything from the raw CSV files to the marts is built in both databases, and from there to the dashboard on DuckDB
 only. [PLAN.md](PLAN.md) shows the progress.
 
-```mermaid
-flowchart LR
-    csv["Raw CSV<br/>9 Olist files"] -- "8 files" --> bronze["Bronze<br/>Parquet by load date"]
-    csv -- "sellers" --> day2["Day-2 sellers<br/>SYNTHETIC"] --> bronze
-    bronze -- "rebuild" --> duckdb[("DuckDB raw<br/>local")]
-    bronze -- "load jobs" --> bigquery[("BigQuery raw<br/>sandbox")]
-    duckdb --> staging
-    bigquery --> staging
-    subgraph dbt["dbt, run once per database"]
-        staging["Staging<br/>views"] --> intermediate["Intermediate<br/>views"]
-        intermediate --> marts["Marts<br/>star schema, tables"]
-        staging -- "18 checks" --> findings["dq_findings<br/>table in the marts"]
-        staging -- "DuckDB only" --> snapshot["snap_sellers<br/>snapshot"]
-        snapshot -. "test: same versions" .- marts
-        marts -- "DuckDB only" --> reporting["Reporting<br/>rpt_ tables"]
-    end
-    reporting -- "export-reporting" --> files["dashboard/data<br/>CSV files, committed"]
-    findings -- "export-reporting" --> files
-    files -- "quarto render" --> site["Dashboard<br/>static HTML"]
-    dbt -- "dbt docs generate --static" --> docs["dbt docs<br/>one static page"]
-    site --> paths["Path check<br/>no local paths"]
-    docs --> paths
-    paths --> page["Page check<br/>every chart and label is drawn"]
-    page -- "only from main" --> pages["GitHub Pages"]
-```
+The diagram of the pipeline is in the [README](../README.md#architecture).
 
 The commands can be run by hand or by Airflow. The DAG writes its own DuckDB file.
 

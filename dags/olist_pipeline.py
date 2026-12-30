@@ -1,6 +1,7 @@
 """The whole pipeline for one load date: ingest, load the raw tables, and dbt with one task per model.
 
-The logical date of a run is its load date. The README explains the backfill, the alerts and the manual BigQuery run.
+The logical date of a run is its load date. docs/running.md#airflow explains the backfill, the alerts and
+the manual BigQuery run.
 """
 
 import subprocess

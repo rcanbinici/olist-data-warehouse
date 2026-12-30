@@ -59,9 +59,9 @@ Target: M1–M8 by mid-January 2027.
   paths and that every chart and label is drawn
 ### M8c — Showcase
 - [x] Partitioning and clustering of the two facts on BigQuery, measured and explained in ADR-0010
-- [ ] README with diagrams, screenshots, results and a quickstart checked on a fresh clone, along the criteria of the
+- [x] README with diagrams, screenshots, results and a quickstart checked on a fresh clone, along the criteria of the
   Data Engineering Zoomcamp
-- [ ] A licence for the code (MIT), a secret scan of the whole history, and the repository public
+- [x] A licence for the code (MIT), a secret scan of the whole history, and the repository public
 - Done when: every pull request builds the sample, a fresh clone follows the README to a green build, and the public
   dashboard opens without any login.
 
