@@ -50,11 +50,19 @@ Target: M1–M8 by mid-January 2027.
 - Done when: the dashboard and the dbt docs open from disk without a server or a running database.
 
 ## M8 — CI and showcase
-- [ ] `dbt build` on a small synthetic sample for every pull request
-- [ ] The dashboard and the dbt docs published on GitHub Pages, after a check that they contain no local paths
-- [ ] README with diagrams, results and a quickstart checked on a fresh clone
-- [ ] The repository is public
-- Done when: a fresh clone follows the README to a green build, and the public dashboard opens without any login.
+### M8a — CI
+- [ ] A committed sample of the real data, made by `olist-dw make-sample`, and the full DuckDB build on it for every
+  pull request
+- [ ] A check that the Airflow DAG imports
+### M8b — Publishing
+- [ ] The dashboard and the dbt docs published on GitHub Pages by a workflow, after checks that the site has no local
+  paths and that every chart and label is drawn
+### M8c — Showcase
+- [ ] README with diagrams, screenshots, results and a quickstart checked on a fresh clone, along the criteria of the
+  Data Engineering Zoomcamp
+- [ ] A licence for the code (MIT), a secret scan of the whole history, and the repository public
+- Done when: every pull request builds the sample, a fresh clone follows the README to a green build, and the public
+  dashboard opens without any login.
 
 ## Optional — with a billing-enabled Google Cloud project
 - [ ] A Cloud Storage bucket in Terraform, with loads through it
