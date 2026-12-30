@@ -1,8 +1,11 @@
+{{ fact_layout(cluster_by=['purchase_date_key', 'customer_unique_id']) -}}
+
 select
     orders.order_id,
     customers.customer_unique_id,
     orders.order_status,
     cast(orders.order_purchase_timestamp as date) as purchase_date_key,
+    {{ month_key('orders.order_purchase_timestamp') }} as purchase_month_key,
     cast(orders.order_delivered_customer_date as date) as delivered_date_key,
     cast(orders.order_estimated_delivery_date as date) as estimated_delivery_date_key,
     orders.order_purchase_timestamp,

@@ -38,11 +38,17 @@ unit_tests:
 # reporting_start and reporting_end: the purchase days that the reporting layer covers, both included. The months
 # outside have between 1 and 324 orders, so they would look like a collapse of the business.
 #
+# first_purchase_month and last_purchase_month: the range of purchase_month_key, both included, for the partitions on
+# BigQuery and for the test that no month lies outside it. They are the years of dim_date.
+#
 # dq_thresholds, the known problems of the source data: check name -> the number of findings on 2026-12-29. A quality
 # test warns up to this number and fails above it. docs/data-quality.md explains every check.
 vars:
   reporting_start: '2017-01-01'
   reporting_end: '2018-08-31'
+
+  first_purchase_month: 201601
+  last_purchase_month: 202012
 
   dq_thresholds:
     orders_without_items: 8

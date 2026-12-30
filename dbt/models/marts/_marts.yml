@@ -65,6 +65,20 @@ models:
           - not_null
           - relationships:
               arguments: {to: ref('dim_date'), field: date_key}
+      - name: purchase_month_key
+        description: >-
+          The month of the purchase as an integer, 201801 for January 2018. BigQuery partitions the table by it, so a
+          query there that filters on it reads only those months.
+        data_tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: "= extract(year from purchase_date_key) * 100 + extract(month from purchase_date_key)"
+          # The partitions of fact_layout. BigQuery would put any other month into __UNPARTITIONED__ without an error.
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: "{{ var('first_purchase_month') }}"
+                max_value: "{{ var('last_purchase_month') }}"
       - name: delivered_date_key
         description: The day of delivery to the customer, null without a delivery date.
         data_tests:
@@ -117,6 +131,20 @@ models:
           - not_null
           - relationships:
               arguments: {to: ref('dim_date'), field: date_key}
+      - name: purchase_month_key
+        description: >-
+          The month of the purchase as an integer, like in fact_orders. BigQuery partitions the table by it. A filter on
+          the orders does not reach the items through a join, so a query has to filter both.
+        data_tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: "= extract(year from purchase_date_key) * 100 + extract(month from purchase_date_key)"
+          # The partitions of fact_layout. BigQuery would put any other month into __UNPARTITIONED__ without an error.
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: "{{ var('first_purchase_month') }}"
+                max_value: "{{ var('last_purchase_month') }}"
       - name: shipping_limit_date_key
         data_tests:
           - not_null
