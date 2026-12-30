@@ -1,0 +1,47 @@
+[
+  {
+    "name": "olist_customers_dataset.csv",
+    "size": 111762,
+    "sha256": "085d76cc599932826d984bbbd169bc28109593affdae265e3e20d0f43eb76e87"
+  },
+  {
+    "name": "olist_geolocation_dataset.csv",
+    "size": 91830,
+    "sha256": "1bce91789792f90111dae89066330d827736dd416fe97fcb763f815856e3b5ba"
+  },
+  {
+    "name": "olist_order_items_dataset.csv",
+    "size": 191804,
+    "sha256": "1245d6481c1bf26dc802c50aa533b1cae333240cb2f0f5e6b3b346b2629dead0"
+  },
+  {
+    "name": "olist_order_payments_dataset.csv",
+    "size": 71187,
+    "sha256": "dfec90e376d6aa258037abfe50463c6015aad85653967d0df56e1e235ff0038c"
+  },
+  {
+    "name": "olist_order_reviews_dataset.csv",
+    "size": 180749,
+    "sha256": "0072576977a3c8e28086f2f1a4787d26a032467b3304ee601817b3eb51029e21"
+  },
+  {
+    "name": "olist_orders_dataset.csv",
+    "size": 218543,
+    "sha256": "ec0bdcd8ed727079d6e201ff4e1a48613f60f1be89d8255fdd44339e080cbfa3"
+  },
+  {
+    "name": "olist_products_dataset.csv",
+    "size": 78172,
+    "sha256": "b2fbed19631388d40f610a1cfb630414d7917bbb1e5c074796e5956a5ed7ba01"
+  },
+  {
+    "name": "olist_sellers_dataset.csv",
+    "size": 30621,
+    "sha256": "b7e32445bf864ca0fa268691f1f2d637cc96247020ab7059938e45747b2b1248"
+  },
+  {
+    "name": "product_category_name_translation.csv",
+    "size": 2613,
+    "sha256": "a81f0d1f27b27e7293f761bc79e3ce8f348ee39c4b3ed3e49bde38f478586278"
+  }
+]

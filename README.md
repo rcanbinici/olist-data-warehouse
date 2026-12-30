@@ -9,8 +9,8 @@ schema and a public dashboard. It is designed to run locally on DuckDB and in th
 [architecture](docs/architecture.md) and the decisions on
 [technology](docs/adr/0001-tech-stack.md), the [bronze layer](docs/adr/0002-bronze-layer.md), the
 [raw tables](docs/adr/0003-raw-tables.md), the [dbt models](docs/adr/0004-dbt-models.md),
-[data quality](docs/adr/0005-data-quality.md), [orchestration](docs/adr/0006-orchestration.md) and
-[serving](docs/adr/0007-serving.md).
+[data quality](docs/adr/0005-data-quality.md), [orchestration](docs/adr/0006-orchestration.md),
+[serving](docs/adr/0007-serving.md) and [continuous integration](docs/adr/0008-continuous-integration.md).
 
 ## Quickstart
 
@@ -248,6 +248,8 @@ Open `dashboard/_site/index.html` in a browser. It needs no server and no networ
 - **Committed:** the CSV files in `dashboard/data/`, which `export-reporting` writes. They hold aggregates only, and the
   same data gives the same bytes. The page reads nothing else, so `uv run --group dashboard quarto render dashboard`
   works on a fresh clone without the other steps. Commit them together with a change of the models.
+- `export-reporting` refuses to run while `OLIST_MANIFEST` or `OLIST_DATA_DIR` is set, because the committed files are for
+  the full dataset only. `OLIST_DUCKDB_PATH`, for a copy of the real warehouse, works.
 - **Not committed:** `dashboard/_site/`, about 12 MB. It is not published yet; that is part of M8 in the
   [plan](docs/PLAN.md).
 - A new render with Quarto 1.11.10 left the copied dbt docs in `_site/`. After a change of the models, generate and copy
@@ -367,8 +369,67 @@ uv run pre-commit run --all-files   # lint, format, secret scan, file hygiene
 uv run pytest                       # tests; they need no network and no data
 ```
 
+### What CI checks
+
+- **CI** runs for every pull request and every push to `main`. One job runs the hooks, the tests and a check of the
+  Terraform files. The other builds the whole DuckDB pipeline on a small [sample](tests/fixtures/olist_sample/README.md)
+  of the real data, with all dbt tests, and parses the dbt project for BigQuery.
+- **DAG check** runs only when a change can affect the DAG or its image. It builds the image, imports the DAG without a
+  network or a database, and checks that the reporting layer has no task on BigQuery.
+- Not checked: a build on BigQuery, the full dataset and the rendering of the dashboard. CI has no credentials.
+
+### Run the sample locally
+
+This is the sequence of CI. It writes only to `.sample-run/`, which Git ignores, and never to `data/`. The parentheses
+keep the variables out of your terminal:
+
+```bash
+(
+  set -e
+  export OLIST_MANIFEST=tests/fixtures/olist_sample/manifest.json OLIST_DATA_DIR=.sample-run
+  export DBT_PROJECT_DIR=dbt DBT_PROFILES_DIR=dbt PYTHONUTF8=1
+  uv run olist-dw download --from-dir tests/fixtures/olist_sample
+  uv run olist-dw ingest --load-date 2018-10-18
+  uv run olist-dw make-day2 --seed 42
+  uv run olist-dw ingest --load-date 2018-10-25 --sellers-day2
+  uv run olist-dw load-duckdb
+  uv run olist-dw check-raw --skip-bigquery
+  uv run dbt deps
+  uv run dbt run --select stg_sellers
+  uv run dbt snapshot --vars 'as_of: 2018-10-18'
+  uv run dbt snapshot --vars 'as_of: 2018-10-25'
+  uv run dbt build --vars '{sample_run: true}'
+  BQ_PROJECT=placeholder uv run dbt parse --target bigquery
+)
+```
+
+- `OLIST_MANIFEST` is the list of source files with their checksums. The default is the full dataset.
+- `OLIST_DATA_DIR` is the folder for `raw/`, `bronze/` and `warehouse.duckdb`. The default is `data`. With another
+  manifest, the commands refuse to work in `data/`, so the sample cannot replace the real files.
+- `olist-dw` refuses `OLIST_DUCKDB_PATH` together with `OLIST_MANIFEST`: it could name the real warehouse, and the sample
+  would replace it. If it is in your `.env`, it has to be removed there for the run, because `olist-dw` and dbt both read
+  that file. If it is exported, run `unset OLIST_DUCKDB_PATH` first.
+- `sample_run` turns on a test that every data-quality check finds something in the sample.
+- To start again, delete the folder: `rm -r .sample-run`.
+
+`uv run olist-dw make-sample` writes the sample again from the full dataset in `data/raw/olist/`. The same seed gives the
+same bytes. [ADR-0008](docs/adr/0008-continuous-integration.md) has the rules for choosing the orders.
+
+### Check the DAG locally
+
+This needs Docker, but not the running stack:
+
+```bash
+docker build -f docker/Dockerfile -t olist-dag-check .
+bash docker/check-dags.sh
+```
+
 ## Data and licence
 
 The [Brazilian E-Commerce Public Dataset by Olist](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) is
-published under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). The data is not stored in this
-repository; the download command gets it from the source.
+published under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). The download command gets it from
+the source.
+
+One part of the source data is stored in this repository: `tests/fixtures/olist_sample/`, a small
+[sample](tests/fixtures/olist_sample/README.md) of real, unchanged rows for CI. It has the same licence, CC BY-NC-SA 4.0,
+with attribution to Olist.

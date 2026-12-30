@@ -1,0 +1,31 @@
+name: DAG check
+
+# Only for changes that can break the DAG or its image, because the image takes minutes to build.
+on:
+  pull_request:
+    paths: &paths
+      - dags/**
+      - docker/**
+      - dbt/**
+      - src/**
+      - pyproject.toml
+      - uv.lock
+      - .dockerignore
+      - .github/workflows/dag-check.yml
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -f docker/Dockerfile -t olist-dag-check .
+      - run: bash docker/check-dags.sh

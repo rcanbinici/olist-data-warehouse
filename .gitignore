@@ -1,5 +1,7 @@
 # Data is never committed. The leading slash matters: only the top-level folder is data.
 /data/
+# The files of a run on the CI sample, see README.md.
+/.sample-run/
 *.duckdb
 *.duckdb.wal
 

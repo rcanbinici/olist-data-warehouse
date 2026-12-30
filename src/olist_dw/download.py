@@ -31,9 +31,13 @@ class ExpectedFile:
     sha256: str
 
 
-def load_manifest() -> list[ExpectedFile]:
-    text = resources.files("olist_dw").joinpath("olist_manifest.json").read_text(encoding="utf-8")
-    return [ExpectedFile(**entry) for entry in json.loads(text)]
+def load_manifest(path: Path | None = None) -> list[ExpectedFile]:
+    """Read the given manifest, or the one of the full dataset."""
+    file = path or resources.files("olist_dw").joinpath("olist_manifest.json")
+    try:
+        return [ExpectedFile(**entry) for entry in json.loads(file.read_text(encoding="utf-8"))]
+    except (OSError, ValueError, TypeError) as error:
+        raise DownloadError(f"{file}: not a readable manifest ({error})") from error
 
 
 def file_sha256(path: Path) -> str:

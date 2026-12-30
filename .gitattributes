@@ -1,6 +1,9 @@
 # LF everywhere, also on Windows.
 * text=auto eol=lf
 
+# Checksums guard the sample, and its files have different line endings. Git must not change a byte.
+tests/fixtures/olist_sample/** -text
+
 # Windows scripts need CRLF.
 *.cmd text eol=crlf
 *.bat text eol=crlf
