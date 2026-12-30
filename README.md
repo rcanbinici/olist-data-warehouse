@@ -5,12 +5,13 @@ schema and a public dashboard. It is designed to run locally on DuckDB and in th
 
 **Status:** in progress. The verified download, the bronze layer, the raw tables, the dbt models and the
 [data-quality checks](docs/data-quality.md) work in DuckDB and BigQuery, and [Airflow](#airflow) runs all of it. The
-[dashboard](#dashboard) is rendered locally; publishing it is planned. See the [plan](docs/PLAN.md), the
+[dashboard](#dashboard) is published on GitHub Pages by a workflow. See the [plan](docs/PLAN.md), the
 [architecture](docs/architecture.md) and the decisions on
 [technology](docs/adr/0001-tech-stack.md), the [bronze layer](docs/adr/0002-bronze-layer.md), the
 [raw tables](docs/adr/0003-raw-tables.md), the [dbt models](docs/adr/0004-dbt-models.md),
 [data quality](docs/adr/0005-data-quality.md), [orchestration](docs/adr/0006-orchestration.md),
-[serving](docs/adr/0007-serving.md) and [continuous integration](docs/adr/0008-continuous-integration.md).
+[serving](docs/adr/0007-serving.md), [continuous integration](docs/adr/0008-continuous-integration.md) and
+[publishing](docs/adr/0009-publishing.md).
 
 ## Quickstart
 
@@ -226,9 +227,14 @@ A static page answers five questions: how revenue develops, where orders arrive 
 revenue, what customers buy and whether they come back. It is built with [Quarto](https://quarto.org/) from the
 CSV files that `export-reporting` writes from DuckDB.
 
-Install [Quarto 1.11.10](https://github.com/quarto-dev/quarto-cli/releases/tag/v1.11.10) and open a new terminal, so
-that `quarto --version` works. The warehouse has to be built once as described in [Build on DuckDB](#build-on-duckdb).
-Then:
+The site is at <https://rcanbinici.github.io/olist-data-warehouse/>, with the dbt docs under `dbt-docs/`. The workflow
+**Pages** builds it when one of its inputs changes. It searches the site for local paths and loads the page in a browser
+to check that every chart and label is drawn. Only `main` is deployed, and only after both checks. The published dbt docs
+are built on the [sample](#run-the-sample-locally). [ADR-0009](docs/adr/0009-publishing.md) has the reasons.
+
+To render it yourself, install [Quarto 1.11.10](https://github.com/quarto-dev/quarto-cli/releases/tag/v1.11.10) and open
+a new terminal, so that `quarto --version` works. The warehouse has to be built once as described in
+[Build on DuckDB](#build-on-duckdb). Then:
 
 ```bash
 export DBT_PROJECT_DIR=dbt DBT_PROFILES_DIR=dbt PYTHONUTF8=1
@@ -240,7 +246,9 @@ mkdir -p dashboard/_site/dbt-docs
 cp dbt/target/static_index.html dashboard/_site/dbt-docs/index.html
 ```
 
-Open `dashboard/_site/index.html` in a browser. It needs no server and no network, and it links to the dbt docs.
+Open `dashboard/_site/index.html` in a browser. It needs no server and no network, and it links to the dbt docs. Opened
+from disk, the button that enlarges a card has no tooltip and cannot be reached with the keyboard, because browsers do
+not load JavaScript modules from files. Everything else is the same as on the published page.
 
 - **The metrics are dbt models.** They are in `dbt/models/reporting`, with descriptions and tests. They cover the orders
   from January 2017 to August 2018; the variables `reporting_start` and `reporting_end` in `dbt/dbt_project.yml` set the
@@ -250,8 +258,7 @@ Open `dashboard/_site/index.html` in a browser. It needs no server and no networ
   works on a fresh clone without the other steps. Commit them together with a change of the models.
 - `export-reporting` refuses to run while `OLIST_MANIFEST` or `OLIST_DATA_DIR` is set, because the committed files are for
   the full dataset only. `OLIST_DUCKDB_PATH`, for a copy of the real warehouse, works.
-- **Not committed:** `dashboard/_site/`, about 12 MB. It is not published yet; that is part of M8 in the
-  [plan](docs/PLAN.md).
+- **Not committed:** `dashboard/_site/`, about 12 MB. The workflow builds its own.
 - A new render with Quarto 1.11.10 left the copied dbt docs in `_site/`. After a change of the models, generate and copy
   them again.
 - `uv run --group dashboard` installs the packages for rendering. They are not part of `uv sync`.
@@ -376,32 +383,20 @@ uv run pytest                       # tests; they need no network and no data
   of the real data, with all dbt tests, and parses the dbt project for BigQuery.
 - **DAG check** runs only when a change can affect the DAG or its image. It builds the image, imports the DAG without a
   network or a database, and checks that the reporting layer has no task on BigQuery.
-- Not checked: a build on BigQuery, the full dataset and the rendering of the dashboard. CI has no credentials.
+- **Pages** runs only when a change can affect the site. It builds the dashboard and the dbt docs and runs the
+  [two checks of the site](#check-the-site-locally). On `main` it then deploys the site.
+- Not checked: a build on BigQuery and the full dataset. CI has no credentials.
 
 ### Run the sample locally
 
-This is the sequence of CI. It writes only to `.sample-run/`, which Git ignores, and never to `data/`. The parentheses
-keep the variables out of your terminal:
+CI and the Pages workflow run the same script. It writes to `.sample-run/` and to dbt's own folders, which Git ignores,
+and never to `data/`. It sets its variables only for itself, and prints the duration of every command:
 
 ```bash
-(
-  set -e
-  export OLIST_MANIFEST=tests/fixtures/olist_sample/manifest.json OLIST_DATA_DIR=.sample-run
-  export DBT_PROJECT_DIR=dbt DBT_PROFILES_DIR=dbt PYTHONUTF8=1
-  uv run olist-dw download --from-dir tests/fixtures/olist_sample
-  uv run olist-dw ingest --load-date 2018-10-18
-  uv run olist-dw make-day2 --seed 42
-  uv run olist-dw ingest --load-date 2018-10-25 --sellers-day2
-  uv run olist-dw load-duckdb
-  uv run olist-dw check-raw --skip-bigquery
-  uv run dbt deps
-  uv run dbt run --select stg_sellers
-  uv run dbt snapshot --vars 'as_of: 2018-10-18'
-  uv run dbt snapshot --vars 'as_of: 2018-10-25'
-  uv run dbt build --vars '{sample_run: true}'
-  BQ_PROJECT=placeholder uv run dbt parse --target bigquery
-)
+bash scripts/run-sample.sh
 ```
+
+With `--docs` it also generates the dbt docs, in `dbt/target/static_index.html`.
 
 - `OLIST_MANIFEST` is the list of source files with their checksums. The default is the full dataset.
 - `OLIST_DATA_DIR` is the folder for `raw/`, `bronze/` and `warehouse.duckdb`. The default is `data`. With another
@@ -414,6 +409,32 @@ keep the variables out of your terminal:
 
 `uv run olist-dw make-sample` writes the sample again from the full dataset in `data/raw/olist/`. The same seed gives the
 same bytes. [ADR-0008](docs/adr/0008-continuous-integration.md) has the rules for choosing the orders.
+
+### Check the site locally
+
+The page check needs Playwright, which `uv sync` does not install, and once its headless Chromium: a download of about
+140 MB, 330 MB on disk. It goes to a folder of the user, not into the repository.
+
+```bash
+uv run --group site-check playwright install --only-shell chromium    # once, and after an update of Playwright
+```
+
+This builds the site as the workflow does, and then checks it. It replaces `dashboard/_site/`:
+
+```bash
+bash scripts/run-sample.sh --docs
+PYTHONUTF8=1 uv run --group dashboard quarto render dashboard
+mkdir -p dashboard/_site/dbt-docs
+cp dbt/target/static_index.html dashboard/_site/dbt-docs/index.html
+uv run python scripts/check_paths.py
+uv run --group site-check python scripts/check_page.py
+```
+
+- The path check searches every file for local paths and your user name, and for the value of `BQ_PROJECT` if it is set
+  in the environment or in `.env`. It never prints that value.
+- The page check serves the site on `127.0.0.1`, loads the dashboard 10 times and the dbt docs once, and blocks every
+  request to another address.
+- Both exit with 1 if they find a problem.
 
 ### Check the DAG locally
 
