@@ -1,0 +1,4 @@
+/*-- scss:defaults --*/
+// The cosmo theme would load its font from Google. Without it the page makes no request to Google, so the addresses of
+// its visitors do not go there. The browser uses the font of the system instead.
+$web-font-path: false;

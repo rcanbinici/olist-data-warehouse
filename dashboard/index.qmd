@@ -3,7 +3,7 @@ title: "Olist: five business questions"
 lang: en
 format:
   dashboard:
-    theme: cosmo
+    theme: [cosmo, fonts.scss]
     scrolling: true
 execute:
   echo: false
@@ -56,6 +56,13 @@ def table(rows: pl.DataFrame, text_columns: int) -> Markdown:
     lines = [rows.columns, align, *rows.rows()]
     return Markdown("\n".join(f"| {' | '.join(str(cell) for cell in line)} |" for line in lines))
 
+
+# Quarto adds RequireJS and jQuery from a CDN if a cell outputs text/html, and Plotly's own renderer adds MathJax. So
+# every chart is raw HTML inside Markdown, and the first one brings plotly.js.
+library = iter([True])
+Figure._ipython_display_ = lambda self: display(
+    Markdown(f"`````{{=html}}\n{self.to_html(include_plotlyjs=next(library, False), full_html=False)}\n`````")
+)
 
 kpis = read("rpt_kpis").row(0, named=True)
 window = f"{kpis['window_start']:%B %Y} to {kpis['window_end']:%B %Y}"
