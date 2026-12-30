@@ -1,0 +1,68 @@
+name: Pages
+
+# Builds the site and checks it. Only main is deployed, and only after both checks: the site is public, also while the
+# repository is private.
+on:
+  pull_request:
+    paths: &paths
+      - dashboard/**
+      - dbt/**
+      - src/**
+      - scripts/**
+      - tests/fixtures/olist_sample/**
+      - pyproject.toml
+      - uv.lock
+      - .github/workflows/pages.yml
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      UV_NO_GROUP: dev
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: quarto-dev/quarto-actions/setup@8a96df13519ee81fd526f2dfca5962811136661b # v2.2.0
+        with:
+          version: 1.11.10
+      - run: uv sync --locked --group dashboard --group site-check
+      - run: bash scripts/run-sample.sh --docs
+      - run: uv run --locked --group dashboard quarto render dashboard
+      - run: mkdir -p dashboard/_site/dbt-docs && cp dbt/target/static_index.html dashboard/_site/dbt-docs/index.html
+      - run: uv run --locked python scripts/check_paths.py
+      - run: uv run --locked --group site-check playwright install --with-deps --only-shell chromium
+      - run: uv run --locked --group site-check python scripts/check_page.py
+      # After the checks, so the artifact that the deploy job takes has always passed both.
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: dashboard/_site
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
+    steps:
+      # It needs access to Pages, which the build job does not have.
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deployment
