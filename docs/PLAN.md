@@ -58,7 +58,7 @@ Target: M1–M8 by mid-January 2027.
 - [x] The dashboard and the dbt docs published on GitHub Pages by a workflow, after checks that the site has no local
   paths and that every chart and label is drawn
 ### M8c — Showcase
-- [ ] Partitioning and clustering of the two facts on BigQuery, measured and explained in ADR-0010
+- [x] Partitioning and clustering of the two facts on BigQuery, measured and explained in ADR-0010
 - [ ] README with diagrams, screenshots, results and a quickstart checked on a fresh clone, along the criteria of the
   Data Engineering Zoomcamp
 - [ ] A licence for the code (MIT), a secret scan of the whole history, and the repository public
