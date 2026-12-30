@@ -10,8 +10,8 @@ schema and a public dashboard. It is designed to run locally on DuckDB and in th
 [technology](docs/adr/0001-tech-stack.md), the [bronze layer](docs/adr/0002-bronze-layer.md), the
 [raw tables](docs/adr/0003-raw-tables.md), the [dbt models](docs/adr/0004-dbt-models.md),
 [data quality](docs/adr/0005-data-quality.md), [orchestration](docs/adr/0006-orchestration.md),
-[serving](docs/adr/0007-serving.md), [continuous integration](docs/adr/0008-continuous-integration.md) and
-[publishing](docs/adr/0009-publishing.md).
+[serving](docs/adr/0007-serving.md), [continuous integration](docs/adr/0008-continuous-integration.md),
+[publishing](docs/adr/0009-publishing.md) and [partitioning on BigQuery](docs/adr/0010-warehouse-optimisation.md).
 
 ## Quickstart
 
@@ -173,12 +173,31 @@ uv run dbt build --target bigquery
   in both databases. The reporting layer is also on DuckDB only.
 - dbt never creates a dataset: if one is missing, the build fails.
 - A query that would read more than 1 GiB fails, to protect the monthly query quota of the sandbox.
-- Staging and intermediate models are views and take no storage. Every build writes the marts again, about 47 MiB, and
+- Staging and intermediate models are views and take no storage. Every build writes the marts again, about 48 MiB, and
   that counts against the 10 GiB of lifetime storage.
-- One build with its tests processes about 566 MiB. BigQuery bills it as 1.8 GiB, because every query has a minimum;
+- One build with its tests processes about 544 MiB. BigQuery bills it as 1.7 GiB, because every query has a minimum;
   the sandbox includes 1 TiB per month.
 - Every build creates the marts again, so they expire 60 days after the last build. The raw tables do not: they keep
   their own date, see [Raw tables](#raw-tables). Once they have expired, run `uv run olist-dw load-bigquery` first.
+
+### Partitions and clustering on BigQuery
+
+On BigQuery, both facts are partitioned by the purchase month and clustered by the columns that queries filter and join
+on. A query that filters on `purchase_month_key`, for example `between 201801 and 201803`, reads only those months. The
+key is an integer and not a date, because the sandbox deletes a partition by date 60 days after that date.
+[ADR-0010](docs/adr/0010-warehouse-optimisation.md) has the reasons and the measurement. The ranking of the sellers in
+one month processes 91% less data, but at this size BigQuery bills the same minimum as before.
+
+To measure again after a build on BigQuery:
+
+```bash
+uv run dbt compile --target bigquery --no-populate-cache --no-introspect --select path:analyses
+uv run python scripts/measure_bigquery.py
+```
+
+- The script runs the five queries of `dbt/analyses` and prints the bytes processed and billed. They only read, and one
+  run is billed about 80 MiB. CI never runs it.
+- With `--vars '{month_filter: false}'` on the first command, the queries filter on the purchase date only.
 
 ### Tests and data quality
 
