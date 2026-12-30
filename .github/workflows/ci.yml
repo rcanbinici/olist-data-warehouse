@@ -33,35 +33,16 @@ jobs:
       - run: terraform -chdir=infra init -backend=false -lockfile=readonly
       - run: terraform -chdir=infra validate
 
-  # The DuckDB sequence of the README, on the committed sample. No credentials and no call to Google.
+  # The whole DuckDB pipeline on the committed sample. No credentials and no call to Google.
   dbt:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       UV_NO_GROUP: dev
-      OLIST_MANIFEST: tests/fixtures/olist_sample/manifest.json
-      OLIST_DATA_DIR: .sample-run
-      DBT_PROJECT_DIR: dbt
-      DBT_PROFILES_DIR: dbt
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --locked
-      - run: uv run --locked olist-dw download --from-dir tests/fixtures/olist_sample
-      - run: uv run --locked olist-dw ingest --load-date 2018-10-18
-      - run: uv run --locked olist-dw make-day2 --seed 42
-      - run: uv run --locked olist-dw ingest --load-date 2018-10-25 --sellers-day2
-      - run: uv run --locked olist-dw load-duckdb
-      - run: uv run --locked olist-dw check-raw --skip-bigquery
-      - run: uv run --locked dbt deps
-      - run: uv run --locked dbt run --select stg_sellers
-      - run: "uv run --locked dbt snapshot --vars 'as_of: 2018-10-18'"
-      - run: "uv run --locked dbt snapshot --vars 'as_of: 2018-10-25'"
-      # sample_run turns on the test that every data-quality check finds something in the sample.
-      - run: "uv run --locked dbt build --vars '{sample_run: true}'"
-      # Parsing opens no connection, so the project does not have to exist.
-      - run: uv run --locked dbt parse --target bigquery
-        env:
-          BQ_PROJECT: placeholder
+      - run: bash scripts/run-sample.sh
