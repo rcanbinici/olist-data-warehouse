@@ -51,9 +51,9 @@ Target: M1–M8 by mid-January 2027.
 
 ## M8 — CI and showcase
 ### M8a — CI
-- [ ] A committed sample of the real data, made by `olist-dw make-sample`, and the full DuckDB build on it for every
+- [x] A committed sample of the real data, made by `olist-dw make-sample`, and the full DuckDB build on it for every
   pull request
-- [ ] A check that the Airflow DAG imports
+- [x] A check that the Airflow DAG imports
 ### M8b — Publishing
 - [ ] The dashboard and the dbt docs published on GitHub Pages by a workflow, after checks that the site has no local
   paths and that every chart and label is drawn
