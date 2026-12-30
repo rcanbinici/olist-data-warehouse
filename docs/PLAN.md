@@ -55,7 +55,7 @@ Target: M1–M8 by mid-January 2027.
   pull request
 - [x] A check that the Airflow DAG imports
 ### M8b — Publishing
-- [ ] The dashboard and the dbt docs published on GitHub Pages by a workflow, after checks that the site has no local
+- [x] The dashboard and the dbt docs published on GitHub Pages by a workflow, after checks that the site has no local
   paths and that every chart and label is drawn
 ### M8c — Showcase
 - [ ] README with diagrams, screenshots, results and a quickstart checked on a fresh clone, along the criteria of the
