@@ -50,7 +50,8 @@ Tables in the BigQuery sandbox expire after 60 days, so the dashboard cannot dep
 ## Consequences
 - The committed CSV files can be older than the models. After a change, `dbt build` and `export-reporting` have to run
   before the commit; nothing checks this yet.
-- Quarto is a program of its own, outside `uv.lock`. The README names the version.
+- Quarto is a program of its own, outside `uv.lock`. [Running the project](../running.md#dashboard) names the
+  version.
 - **The DAG has more tasks without being changed.** Cosmos makes a task of every model, so the reporting layer adds 14
   tasks to a run on DuckDB: 87 dbt tasks instead of 73. A run on BigQuery keeps its 69. The DAG does not export
   anything, because it writes its own database.

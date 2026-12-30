@@ -164,7 +164,7 @@ def test_missing_kaggle_credentials_point_to_the_alternatives(
     assert cli.main(["download"]) == 1
 
     message = capsys.readouterr().err
-    assert "README.md" in message
+    assert "docs/running.md#kaggle-access" in message
     assert "--from-dir" in message
 
 

@@ -16,7 +16,7 @@ KAGGLE_DATASET = "olistbr/brazilian-ecommerce"
 
 CREDENTIALS_HELP = (
     "Kaggle refused the download: the credentials are missing or not valid.\n"
-    "See 'Kaggle access' in README.md, or copy the files from a local folder with: olist-dw download --from-dir PATH"
+    "See docs/running.md#kaggle-access, or copy the files from a local folder with: olist-dw download --from-dir PATH"
 )
 
 
