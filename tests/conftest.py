@@ -27,6 +27,8 @@ def isolated_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Ite
             "KAGGLE_USERNAME",
             "KAGGLE_KEY",
             "OLIST_DUCKDB_PATH",
+            "OLIST_DATA_DIR",
+            "OLIST_MANIFEST",
         ):
             os.environ.pop(name, None)
         yield

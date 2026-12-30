@@ -4,7 +4,8 @@ olist_dw:
   outputs:
     duckdb:
       type: duckdb
-      path: "{{ env_var('OLIST_DUCKDB_PATH', 'data/warehouse.duckdb') }}"
+      # The same rule as in src/olist_dw/cli.py: OLIST_DUCKDB_PATH, or the file in OLIST_DATA_DIR. Empty is not set.
+      path: "{{ env_var('OLIST_DUCKDB_PATH', '') or (env_var('OLIST_DATA_DIR', '') or 'data') ~ '/warehouse.duckdb' }}"
       threads: 4
 
     bigquery:
