@@ -36,8 +36,9 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM", "PTH", "ANN"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# For the helper modules in tests/, in every import mode, and for the module in dags/ that needs no Airflow.
-pythonpath = ["tests", "dags"]
+# For the helper modules in tests/, in every import mode, the module in dags/ that needs no Airflow, and the checks of the
+# rendered site in scripts/, whose tests need no browser.
+pythonpath = ["tests", "dags", "scripts"]
 addopts = "--cov=olist_dw --cov-report=term-missing"
 
 [dependency-groups]
@@ -57,4 +58,7 @@ dev = [
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.8",
+]
+site-check = [
+    "playwright>=1.66.1",
 ]

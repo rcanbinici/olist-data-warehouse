@@ -2,8 +2,8 @@
 
 ## Pipeline
 
-Solid boxes and arrows are built: everything from the raw CSV files to the marts, in both databases, and from there to
-the dashboard, on DuckDB only. Dashed ones are planned; [PLAN.md](PLAN.md) shows the progress.
+Everything from the raw CSV files to the marts is built in both databases, and from there to the dashboard on DuckDB
+only. [PLAN.md](PLAN.md) shows the progress.
 
 ```mermaid
 flowchart LR
@@ -25,17 +25,19 @@ flowchart LR
     findings -- "export-reporting" --> files
     files -- "quarto render" --> site["Dashboard<br/>static HTML"]
     dbt -- "dbt docs generate --static" --> docs["dbt docs<br/>one static page"]
-    site -.-> pages["GitHub Pages"]
-    docs -.-> pages
-
-    classDef planned stroke-dasharray: 5 5
-    class pages planned
+    site --> paths["Path check<br/>no local paths"]
+    docs --> paths
+    paths --> page["Page check<br/>every chart and label is drawn"]
+    page -- "only from main" --> pages["GitHub Pages"]
 ```
 
 The commands can be run by hand or by Airflow. The DAG writes its own DuckDB file.
 
 The dashboard is built from DuckDB because BigQuery sandbox tables expire after 60 days. It reads only the committed CSV
 files, so rendering it needs no database. The reasons are in [ADR-0007](adr/0007-serving.md).
+
+A GitHub Actions workflow builds the published site, and deploys it only if both checks pass. Its dbt docs are built on
+the committed sample. The reasons are in [ADR-0009](adr/0009-publishing.md).
 
 The reasons behind the stack are in [ADR-0001](adr/0001-tech-stack.md), those behind the bronze layer in
 [ADR-0002](adr/0002-bronze-layer.md) and those behind the raw tables in [ADR-0003](adr/0003-raw-tables.md). Terraform
